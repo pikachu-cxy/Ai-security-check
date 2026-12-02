@@ -226,7 +226,7 @@ def batch_report_page(result, check):
             '正常结束本回合以触发 Stop，不轮询、不重提、不主动启动扫描；Stop 续接后统一交付完整风险报告和链接。')
         return page
     from .business_audit import fast_delivery, status as audit_status
-    from .development_report import render_risk
+    from .development_report import render_sections
     from .dashboard_service import session_url
     progress = page['review_progress']
     scanner_skipped = progress['scanner_review'] == 'SKIPPED_BY_CONFIG'
@@ -242,7 +242,7 @@ def batch_report_page(result, check):
         scan_state = '本批已记录文件的扫描已完成。' if not page['gaps'] else '本批扫描结果已保存，存在扫描覆盖限制。'
         sections.append(scan_state + (' 扫描候选未经 Agent 复核。' if scanner_skipped else
             f" 已确认 {totals.get('confirmed', 0)} 项，待确认 {totals.get('inconclusive', 0)} 项。"))
-    rendered_risks = 0
+    visible = []
     for item in page['risks']:
         if item['reminder_suppressed']:
             continue
@@ -250,11 +250,11 @@ def batch_report_page(result, check):
         from .development_risks import current_assessment
         current = current_assessment(check, assessment, item['finding']['file_path'])
         if current or scanner_skipped:
-            if rendered_risks:
-                sections.append('---')
-            sections.append(render_risk(item, check['workspace'], reviewed=current))
-            rendered_risks += 1
-    needs_link = bool(rendered_risks or totals.get('confirmed') or totals.get('inconclusive')
+            visible.append((item, current))
+    rendered = render_sections(visible, check['workspace'])
+    if rendered:
+        sections.append('\n\n---\n\n'.join(rendered))
+    needs_link = bool(rendered or totals.get('confirmed') or totals.get('inconclusive')
                       or totals.get('false_positives') or totals.get('duplicates') or page['gaps'])
     from .audit_graph_view import report_lines
     audit_lines = report_lines(check)

@@ -352,7 +352,17 @@ Cursor / WorkBuddy 的编辑适配通过 host_development 请求已有审计 off
 
 `stream_prepare/started` 和 `process_development_audit(action=claim)` 的原身份与授权不变。流式领取的 `context.asset_graph` 提供 `FILE`/`SOURCE_REGION` 节点、带证据引用的边和缺口。可独立使用 `read` 补证。首包不解锁图外文件，已有显式授权的关联路径才纳入提取。
 
+开发检查为当前批次保存 `business_audit_paths`。标准 Worker 队列、深度 Planner、待审列表和完成判定共用该范围。首版复用 `sast_file_types.file_type()`，自动纳入实现源码和代码模板。用户可在 TOML 的 `[development]` 中用 `business_audit_extra_paths = ["config/refund-rules.yml"]` 加入已记录的精确工作区相对路径。旧记录沿用保存时的范围。名单外文件可在原规则明确授权后作为关联证据，静态扫描范围独立。最终报告在按正文长度分页之前汇总依赖公告，风险记录和处置仍按单条公告保存。
+
+深度 Worker 的 claim 回执提供租约截止时间和由当前模型生成的 submission_contract。read 使用 task.batch_id 与 windows（file_path、start_line、end_line，可选 related），submit 使用同批次、稳定请求 ID、逐文件 business_reviews 与 task_result。无发现时 observations 可传空数组。
+
+deep_status、deep_finish 和同批风险后台审计图的读取接口提供 audit_timing 及逐任务 timing。时间点是 Unix 秒，read_ms 与 submit_ms 是 Runtime 内部毫秒，分别记录进入取证处理到保存证据之前、提交处理到生成核验回执之前。字段缺失表示未采集或阶段未到达。参数在入口被拒、模型等待、宿主派发与退出耗时以宿主事件为准。重领任务的 timing 描述最新一次领取，过期次数单列。
+
 深度模式通过所有者接口 `deep_prepare(host_parallel=true)` 取得首轮资产图和已读取的首包源码。资产图与语言、框架无关，用 `FILE → SOURCE_REGION` 表示：Planner 可绑定 `SOURCE_REGION` 或变更行未知的 `FILE`。每个源码片段带路径、实际行范围、源码哈希、证据引用和定位来源（`GIT_HEAD_DIFF`），只有同版本证据读取成功后才入图。首包源码直接复用这次取证的内容。变更行未知时仅提供文件路径和总行数，由 Worker 选择并读取所需行段。业务审计启用后默认选择 `deep`，`business_audit_workers` 默认 2、可选 3。显式配置 `standard` 时走单 Worker。非 Codex、宿主未声明并发或没有可取证资产时回落既有单 Worker 协议。
+
+Codex 编辑 Hook 通知给出 `check_ref`。父会话在开发期间调用 `deep_prepare`，使用当前 `workspace_path`，并从本聊天的启动上下文（含收尾调用示例）原样复用 `session_ref`。Stop 只交付原检查。
+
+宿主具备并行子 Agent 能力时，父会话显式传 `host_parallel=true`。回落标准模式时，Worker 按 `claim.submission_contract` 取证与提交。标准提交带 `observations` 和 `business_reviews`，省略深度模式专用的 `task_result`。误传时返回字段级错误，Worker 移除该字段后沿原批次和请求 ID 重试。
 
 `deep_prepare.plan_task_schema` 由 `deep_plan.tasks` 使用的 `AuditTask` 模型生成。每项必填 `direction`、`question`、`acceptance`、整数 `priority`（1–5）和 `asset_ids` 数组；`paths` 与 `depends_on` 可选。分组和直接调用共享校验，格式错误返回 `field_errors`，保留当前轮次供修正后重试。
 

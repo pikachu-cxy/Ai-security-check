@@ -14,6 +14,7 @@ def input_failure(errors, *, planner=False):
         else:
             yield error
     known = {'check_ref', 'workspace_path', 'session_ref', 'agent_ref', 'audit_token', 'action',
+             'start_line', 'end_line', 'related',
              'batch_id', 'request_id', 'observations', 'business_reviews', 'windows', 'task_result',
              'conclusion', 'gaps', 'hypotheses', 'resolves', 'evidence_refs',
              'direction', 'question', 'acceptance', 'priority', 'asset_ids', 'depends_on',
@@ -40,7 +41,8 @@ def input_failure(errors, *, planner=False):
     unique = list({(f['field'], f['code']): f for f in fields}.values())[:20]
     message = ('深度审计计划未保存。按 deep_prepare 返回的 plan_task_schema 修正列出的字段，'
                '保留原检查及会话引用，在同一轮重试一次。' if planner else
-               '审计请求参数不完整或无效。使用父任务 stream_started 返回的完整 child_call；'
+               '审计请求参数不完整或无效。使用父会话登记 Worker 后返回的 child_call 保留身份字段；'
+               '按 claim 返回的 submission_contract 构造 read/submit；标准取 batch.batch_id，深度取 task.batch_id。'
                '仅修正列出的字段后重试一次，保留原批次、证据和判断。不要猜测身份或重新扫描。')
     return dict(status='INPUT_INVALID',
         reason_code='DEVELOPMENT_CHECK_REQUEST_INVALID' if planner else 'AUDIT_REQUEST_INVALID',

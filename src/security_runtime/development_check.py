@@ -184,7 +184,8 @@ class DevelopmentCheckStore(SignedRecords):
         return dict(effective_config=config, kind='check', contract=CONTRACT, check_ref=ref, owner=dict(owner),
             root_identity=root_identity(self.root), scan_path=str(Path(scan_path).absolute()),
             created_at=now, updated_at=now, last_event_at=now, dirty_seq=0,
-            scanned_seq=0, attempted_seq=0, observed_paths=[], watch_paths=[], explicit_paths=[], scope_unknown=False,
+            scanned_seq=0, attempted_seq=0, observed_paths=[], business_audit_paths=[],
+            watch_paths=[], explicit_paths=[], scope_unknown=False,
             events=[], state='OPEN', finish_requested=False, scan_id=None,
             result=None, reason_code=None, worker_ticket=None, automatic=False)
 
@@ -225,7 +226,7 @@ class DevelopmentCheckStore(SignedRecords):
             # The saved scan/outbox owns the previous batch's scope. Keep it
             # available for review until a real edit starts the next batch.
             # Never reset an in-flight batch: its newer edits still need checking.
-            row = dict(row, effective_config=snapshot(), observed_paths=[],
+            row = dict(row, effective_config=snapshot(), observed_paths=[], business_audit_paths=[],
                 explicit_paths=[], watch_paths=[], skipped_missing_watch_paths=[], observed_directories=[], scope_unknown=False,
                 scope_capacity_exceeded=False, file_watch_gaps=[], file_watch_diagnostic=None)
         selected, overflow = clean_paths(list(dict.fromkeys([*row['observed_paths'], *paths])), tolerant=True)
@@ -242,7 +243,11 @@ class DevelopmentCheckStore(SignedRecords):
             failure_diagnostic=None,
             launch_failures=0, launch_retry_at=0)
         if row.get('effective_config', {}).get('values', {}).get('agent', {}).get('audit_business_logic'):
+            from .business_scope import select_paths
             from .incremental_audit import record_changes
+            if 'business_audit_paths' in row:
+                configured = row['effective_config']['values'].get('development', {})
+                row['business_audit_paths'] = select_paths(selected, configured.get('business_audit_extra_paths', []))
             record_changes(row, paths)
         return self._put(db, row['check_ref'], row), True
 

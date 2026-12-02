@@ -17,14 +17,16 @@ from test_development_risks import sample
 CHANGED = 102
 
 
-def setup(sample, tasks):
+def setup(sample, tasks, extra_paths=()):
     root, service, _, _ = sample
     path = 'refund.py'
     git_repo(root)
     commit_file(root, path, python_source())
     (root / path).write_text(python_source('clarify'), encoding='utf-8')
     ref = service.begin(root, 'refund')['check_ref']
-    service.record(root, ref, [path])
+    for extra in extra_paths:
+        (root / extra).write_text('fixture\n', encoding='utf-8')
+    service.record(root, ref, [path, *extra_paths])
     risks = DevelopmentRisks(service, root, ref)
     with risks.checks.transaction() as db:
         row = risks.checks._get(db, ref)
@@ -93,6 +95,39 @@ def test_unavailable_host_uses_standard_handoff(sample):
     assert '单 Worker' in report_lines(risks.current_check())[0]
 
 
+@pytest.mark.parametrize('extra,stage', [
+    ('requirements.txt', 'COMPLETE'), ('build.gradle', 'COMPLETE'),
+    ('rules.yml', 'COMPLETE'), ('README.md', 'COMPLETE'), ('other.java', 'PARTIAL'),
+])
+def test_deep_finish_uses_business_whitelist(sample, extra, stage):
+    from security_runtime.development_risks import review_progress
+    _, _, _, risks, path, _, workers = setup(sample, lambda base: [
+        dict(base, direction='归属', question='调用前是否核对归属？')], [extra])
+    task, _, result = submit(risks, workers[0], path, 'scope-review')
+    assert result['status'] == 'VERIFIED'
+    deep_audit.manage(risks, 'decide_task', task_id=task['id'],
+                      receipt_id='scope-review', decision='ACCEPTED', reason='文件证据完整')
+    finished = deep_audit.manage(risks, 'finish', reason='审阅范围验收')
+    check = risks.current_check()
+    assert finished['stage'] == stage
+    assert extra in check['observed_paths']
+    assert (extra in review_progress(check, risks.load())['pending_business_paths']) == (stage == 'PARTIAL')
+    assert (extra in deep_audit.stream.progress(check)['pending_paths']) == (stage == 'PARTIAL')
+
+
+def test_dependency_only_round_finishes_without_workers(sample):
+    root, service, _, _ = sample
+    (root / 'requirements.txt').write_text('fixture==1\n', encoding='utf-8')
+    ref = service.begin(root, 'dependency-only')['check_ref']
+    service.record(root, ref, ['requirements.txt'])
+    risks = DevelopmentRisks(service, root, ref)
+    for _ in range(2):
+        reply = deep_audit.manage(risks, 'prepare', host_parallel=False)
+        assert reply['stage'] == 'COMPLETE'
+        assert reply['registered_worker_refs'] == []
+    assert report_lines(risks.current_check()) == ['本轮没有需要业务审计回执的文件。']
+
+
 def test_cross_language_graph_returns_source_and_two_workers_claim(prepared):
     _, _, _, risks, _, _, workers = prepared
     job = deep_audit.current(risks.current_check())
@@ -146,7 +181,12 @@ def test_concurrent_claim_reads_and_idempotent_receipts(prepared):
 
     def work(worker):
         start = monotonic()
-        task = process(risks, 'claim', **worker)['task']
+        claim = process(risks, 'claim', **worker)
+        task = claim['task']
+        schema = claim['submission_contract']
+        assert set(schema['read_window_schema']['properties']) == {'file_path', 'start_line', 'end_line', 'related'}
+        assert 'summary' not in schema['observation_schema']['properties']
+        assert claim['lease_until'] >= task['timing']['claimed_at']
         batch = task['batch_id']
         assert process(risks, 'claim', **worker)['task']['batch_id'] == batch
         ready.wait()
@@ -181,6 +221,14 @@ def test_concurrent_claim_reads_and_idempotent_receipts(prepared):
                       decision='ACCEPTED', reason='补证已覆盖原缺口')
     result = deep_audit.manage(risks, 'finish', reason='计划内任务及补证已接受')
     assert result['stage'] == 'COMPLETE'
+    timing = result['audit_timing']
+    assert timing['prepare_started_at'] <= timing['prepared_at'] <= timing['wave_1_planned_at']
+    assert timing['wave_1_planned_at'] <= timing['wave_2_planned_at'] <= timing['finish_started_at'] <= timing['sealed_at']
+    for task in result['tasks']:
+        t = task['timing']
+        assert t['registered_at'] <= t['claimed_at'] <= t['first_evidence_at'] <= t['verified_at'] <= t['decided_at']
+        assert t['read_calls'] == 1 and t['read_ms'] >= 0 and t['submit_ms'] >= 0
+    assert graphs(risks.current_check())['audit_graph']['audit_timing'] == timing
     assert path in valid_reviews(risks.current_check())
 
 

@@ -63,6 +63,50 @@ def scanner(sample, monkeypatch):
     return finding
 
 
+def test_final_report_groups_dependency_advisories_without_merging_risks(sample, monkeypatch):
+    from security_runtime.findings import FindingNormalizer
+
+    root, service, ref, risks = sample
+    path = 'requirements.txt'
+    (root / path).write_text('fixture==1.0\n', encoding='utf-8')
+    service.record(root, ref, [path])
+    scanner(sample, monkeypatch)
+    normalizer = FindingNormalizer(root)
+    findings = []
+    for i in range(11):
+        finding = normalizer.dependency(scanner='fixture-scanner', package='fixture',
+            version='1.0', ecosystem='pip', manifest=path, vulnerability_id=f'ADVISORY-{i:02d}',
+            severity='HIGH', description='公告影响')
+        finding.technical_details['fixed_versions'] = ['2.0'] if i == 0 else []
+        finding.technical_details['fixed_version_text'] = 'advisory-fixed version'
+        findings.append(asdict(finding))
+    monkeypatch.setattr('security_runtime.storage.ReadOnlySQLiteStore.get_scan',
+                        lambda *a: dict(target_profile=dict(path=str(root)), findings=findings))
+    risks.sync_scanner()
+    check = risks.current_check()
+    evidence = risks.read(path, 1, 1)['evidence_ref']
+    observations = [dict(same_issue_as=risk_id, decision='CONFIRMED',
+                         rationale='清单版本命中公告', evidence_refs=[evidence])
+                    for risk_id in risks.load()['risks']]
+    risks.submit(observations, check['dirty_seq'], scan_id='scan-1')
+    report = risks.get(batch_version=(check['dirty_seq'], 'scan-1'), whole_report=True)
+    assert report['total'] == 11
+    assert len(risks.load()['risks']) == 11
+    texts = [report['report_text']]
+    while report['next_action']:
+        cursor = report['next_action']['arguments']
+        report = risks.get(offset=cursor['offset'], batch_version=(check['dirty_seq'], 'scan-1'),
+                           whole_report=True, report_digest=cursor['report_digest'])
+        texts.append(report['report_text'])
+    text = ''.join(texts)
+    assert text.count('### **`fixture 1.0` 依赖漏洞**') == 1
+    assert '11 条公告' in text
+    assert '修复版本 2.0' in text and '修复版本待核实' in text
+    assert 'advisory-fixed version' not in text
+    assert all(f'ADVISORY-{i:02d}' in text for i in range(11))
+    assert all(risk_id in text for risk_id in risks.load()['risks'])
+
+
 @pytest.mark.parametrize("delivery", ["fast", "wait"])
 def test_large_ledger_accepts_scanner_reviews_and_new_business_finding(sample, monkeypatch, delivery):
     root, service, ref, risks = sample

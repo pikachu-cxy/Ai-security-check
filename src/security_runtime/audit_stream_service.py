@@ -191,8 +191,12 @@ def process(risks, action, *, audit_token, agent_ref, batch_id=None, request_id=
             business_reviews=business_reviews, task_result=task_result,
             board_entries=board_entries, after_seq=after_seq)
     require(not board_entries and after_seq == 0, 'DEEP_AUDIT_BOARD_INPUT_INVALID')
-    require(task_result is None, 'DEEP_AUDIT_RESULT_INVALID')
     authenticate(risks.current_check(), audit_token, agent_ref)
+    if task_result is not None:
+        return dict(status='INPUT_INVALID', reason_code='AUDIT_REQUEST_INVALID',
+                    field_errors=[dict(field='task_result', code='FORBIDDEN_IN_STANDARD_MODE')],
+                    recoverable=True, review_saved=False, scanner_run=False,
+                    message='当前为标准单 Worker 模式。移除 task_result，保留原批次、请求 ID、发现项和文件回执后重试一次。')
     if action == 'claim':
         with risks.checks.transaction() as db:
             check = risks.checks._get(db, risks.ref)
@@ -226,13 +230,18 @@ def process(risks, action, *, audit_token, agent_ref, batch_id=None, request_id=
                 live['asset_graph_seq'] = current['dirty_seq']
                 risks.checks._put(db, risks.ref, current)
             result['submission_contract'] = dict(
+                execution_mode='standard',
+                submit_fields=['batch_id', 'request_id', 'observations', 'business_reviews'],
                 observation_required=[name for name, field in Observation.model_fields.items() if field.is_required()],
                 observation_extra_fields_allowed=False,
-                instruction='没有预取源码的文件由 Worker 按任务选择行段并调用 read。'
+                instruction='保留 child_call 的身份字段。读取使用 batch.batch_id 和 windows，'
+                            '每个窗口使用 file_path、start_line、end_line。'
+                            '提交时将 action 改为 submit，只添加 submit_fields 中的字段，省略 task_result。'
+                            '没有预取源码的文件由 Worker 按任务选择行段并调用 read。'
                             '单窗可超过 80 行；遇到响应容量限制时缩短行段。'
                             '发现项使用 observations 的完整字段，report_content 不能代替必填的 description、impact、fix_advice；不传 kind。'
                             '没有发现则 observations=[]，仍提交已审路径的 business_reviews。同轮已授权且未变化的证据可复用。'
-                            'received=false 时按 errors 修正，沿用原 batch_id 和 request_id；已接收的请求重试保持提交内容不变。')
+                            '按 field_errors 或 errors 修正，沿用原 batch_id 和 request_id；已接收的请求重试保持提交内容不变。')
         return result
     if action == 'recover' and request_id:
         check = risks.current_check()

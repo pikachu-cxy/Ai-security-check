@@ -7,6 +7,7 @@ import time
 import secrets
 from .user_config import batch_config
 from .development_risks import require
+from .business_scope import required_paths
 
 
 def status(check):
@@ -37,7 +38,7 @@ def status(check):
             result['status'] = 'READY'
         return dict(result, streaming=True)
     if not job:
-        return dict(status='NOT_STARTED', pending_paths=check['observed_paths'])
+        return dict(status='NOT_STARTED', pending_paths=required_paths(check))
     if job['dirty_seq'] != check['dirty_seq']:
         job['status'] = 'NEEDS_REVIEW'
     elif job['status'] in {'READY', 'RUNNING'} and job['lease_until'] < time.time():
@@ -121,7 +122,7 @@ def operate(risks, action, audit_id=None, agent_ref=None):
         existing = status(check)
         if existing['status'] in {'READY', 'RUNNING', 'COMPLETE', 'PARTIAL'}:
             return existing
-        paths = list(check['observed_paths'])
+        paths = required_paths(check)
         require(bool(paths), 'BUSINESS_AUDIT_NO_OBSERVED_PATHS')
         # One in-flight task per check; bounded initial evidence with explicit continuation.
         contexts, errors = [], []
@@ -186,20 +187,21 @@ def offer(hooks, root, owner, ref, *, prefer_active_executor=False):
     with store.transaction() as db:
         check = store._get(db, ref)
         if (not check or check['owner'] != owner or not batch_config(check)['agent']['audit_business_logic']
-                or not check['observed_paths'] or check.get('audit_offered_seq') == check['dirty_seq']
+                or not required_paths(check) or check.get('audit_offered_seq') == check['dirty_seq']
                 or time.time()-check.get('audit_offered_at', 0) < 15):
             return None
         check.update(audit_offered_seq=check['dirty_seq'], audit_offered_at=time.time())
         store._put(db, ref, check)
         active = continuation(check) if prefer_active_executor else None
     if owner.get('host') == 'codex' and batch_config(check)['development']['business_audit_mode'] == 'deep':
-        return ('本轮启用深度业务审计，check_ref='+ref+'。收到本提示即在当前开发期通过 development_review 调用'
-                ' manage_development_audit 的 deep_prepare，不要等到 Stop 交付阶段（Stop 不新建业务审计）。'
-                'session_ref 必须原样取自本会话宿主原生上下文（SessionStart/PostToolUse 注入的 task_session_ref），'
-                '不从 check_ref 推导、不省略、不自行构造；缺凭据被拒时回原生上下文取有效值重试，不要删除凭据。'
-                '使用当前 workspace_path 和父 session_ref，仅当前宿主实际有并行子 Agent 能力时传 host_parallel=true。'
+        return ('本轮启用深度业务审计，check_ref='+ref+'。收到本提示即在开发期间调用 development_review，'
+                '传 operation=manage_development_audit，arguments 中传 action=deep_prepare、当前 workspace_path、'
+                '本提示的 check_ref，以及本聊天宿主启动上下文中的 session_ref 原值（也见启动提示的收尾调用示例）。'
+                '沿用编辑 Hook 的检查，不另建检查，不猜测或省略 session_ref，不等到 Stop。'
+                '当前宿主能派发多个真实子 Agent 时，必须在本次 deep_prepare 的 arguments 中显式传 host_parallel=true；'
+                '省略该字段表示宿主不支持并行，Runtime 将走单 Worker。'
                 '按返回指令规划并并发派发，子 Agent 直接提交证据，父任务继续开发。'
-                '宿主不支持时沿返回的单 Worker registration 继续并保留降级原因。Stop 沿原检查交付。')
+                '返回 execution_mode=standard 时，沿单 Worker registration 继续并保留实际降级原因。Stop 沿原检查交付。')
     if active and active.get('agent_ref'):
         import json
         return ('本轮业务审计有新增文件待审：check_ref='+ref+'，实际子任务 ID='+

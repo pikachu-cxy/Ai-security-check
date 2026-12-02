@@ -143,7 +143,7 @@
     },
     {
       "path": "src/security_runtime/audit_graph_view.py",
-      "sha256": "6131cfb7c41a5082946db863e0e5c4b01fb9f6d4614ebec6c90508a70871ccdc",
+      "sha256": "60efc178b819d5cf3a5fb219cf2e77a2a9cafcf00bdb09d9b7e9a5e28399c15d",
       "purpose": "Read-only projections of the saved, version-bound local audit graphs.",
       "symbols": [
         {
@@ -152,15 +152,15 @@
         },
         {
           "name": "report_lines",
-          "line": 69
+          "line": 71
         },
         {
           "name": "dashboard_view",
-          "line": 107
+          "line": 111
         },
         {
           "name": "evidence_view",
-          "line": 157
+          "line": 161
         }
       ]
     },
@@ -181,7 +181,7 @@
     },
     {
       "path": "src/security_runtime/audit_stream_adapter.py",
-      "sha256": "f8e320c50d77d639e70795cca287c71074106e73b77b56baf449a707da10d32a",
+      "sha256": "0b8ded25b1ecbf2b3c02704eeba146897f66572fec79735399a6b33b7317fc68",
       "purpose": "Dedicated delegated audit boundary; a capability never authorizes other tools.",
       "symbols": [
         {
@@ -190,13 +190,13 @@
         },
         {
           "name": "delegated_risks",
-          "line": 50
+          "line": 52
         }
       ]
     },
     {
       "path": "src/security_runtime/audit_stream_service.py",
-      "sha256": "546ee20e628607b490517d47c5e51c94b01403a33fa5b9a45e355c4cbbebf6a0",
+      "sha256": "1ae4643dce161cc34f17899b548edab7d6f0f97dba1ccb129f945d0a7b3a1adb",
       "purpose": "Owner-authorized child audit capability and durable result reception.",
       "symbols": [
         {
@@ -225,35 +225,35 @@
         },
         {
           "name": "validate_commit",
-          "line": 375
+          "line": 384
         },
         {
           "name": "valid_reviews",
-          "line": 385
+          "line": 394
         },
         {
           "name": "assessment_current",
-          "line": 408
+          "line": 417
         },
         {
           "name": "_status",
-          "line": 422
+          "line": 431
         },
         {
           "name": "revalidate",
-          "line": 438
+          "line": 447
         },
         {
           "name": "absent",
-          "line": 474
+          "line": 483
         },
         {
           "name": "absence_evidence",
-          "line": 485
+          "line": 494
         },
         {
           "name": "_scrub",
-          "line": 501
+          "line": 510
         }
       ]
     },
@@ -482,36 +482,51 @@
     },
     {
       "path": "src/security_runtime/business_audit.py",
-      "sha256": "30a4b19c7b850095a48b06e797bf06b4a97d54da86a356dd8653ba382fe7b747",
+      "sha256": "852b4c2dd57262a550a9f11f4b8afdf0ee0ce8120f2a299304660952afb60dfa",
       "purpose": "Host-scheduled, version-bound read-only audit handoffs during development.",
       "symbols": [
         {
           "name": "status",
-          "line": 12
+          "line": 13
         },
         {
           "name": "fast_delivery",
-          "line": 48
+          "line": 49
         },
         {
           "name": "streaming",
-          "line": 55
+          "line": 56
         },
         {
           "name": "continuation",
-          "line": 61
+          "line": 62
         },
         {
           "name": "revalidate",
-          "line": 93
+          "line": 94
         },
         {
           "name": "operate",
-          "line": 115
+          "line": 116
         },
         {
           "name": "offer",
-          "line": 183
+          "line": 184
+        }
+      ]
+    },
+    {
+      "path": "src/security_runtime/business_scope.py",
+      "sha256": "ed53a82e93225b5e00b587c0c9160ef44d592c8bcb40f7055e77ed8f7ef50676",
+      "purpose": "Select business review inputs from the already recorded edit scope.",
+      "symbols": [
+        {
+          "name": "select_paths",
+          "line": 13
+        },
+        {
+          "name": "required_paths",
+          "line": 26
         }
       ]
     },
@@ -2323,120 +2338,120 @@
     },
     {
       "path": "src/security_runtime/deep_audit.py",
-      "sha256": "fd3cd1ffa3dd4bbeab82fe8ec447fec3269747d2ed13fecbf813adcbecdc07fa",
+      "sha256": "693f5f5ab54d3d9dbb181e0a3ad2a361cefb35b984c6c2936196cbfd6734796e",
       "purpose": "Planner handoff, shared board and task leases for bounded, read-only business audits.",
       "symbols": [
         {
           "name": "AuditTask",
-          "line": 25
+          "line": 28
         },
         {
           "name": "BoardEntry",
-          "line": 38
+          "line": 41
         },
         {
           "name": "TaskResult",
-          "line": 45
+          "line": 48
         },
         {
           "name": "current",
-          "line": 54
+          "line": 57
         },
         {
           "name": "authenticate",
-          "line": 61
+          "line": 64
         },
         {
           "name": "status",
-          "line": 70
+          "line": 73
         },
         {
           "name": "_board_view",
-          "line": 81
+          "line": 86
         },
         {
           "name": "_planner_view",
-          "line": 87
+          "line": 92
         },
         {
           "name": "_unresolved",
-          "line": 102
+          "line": 107
         },
         {
           "name": "prepare",
-          "line": 111
+          "line": 117
         },
         {
           "name": "fallback",
-          "line": 154
+          "line": 171
         },
         {
           "name": "_initial_view",
-          "line": 166
+          "line": 183
         },
         {
           "name": "manage",
-          "line": 182
+          "line": 200
         },
         {
           "name": "_plan",
-          "line": 235
+          "line": 255
         },
         {
           "name": "_claim",
-          "line": 278
+          "line": 298
         },
         {
           "name": "_task",
-          "line": 302
+          "line": 328
         },
         {
           "name": "process",
-          "line": 313
+          "line": 339
         },
         {
           "name": "_board",
-          "line": 356
+          "line": 392
         },
         {
           "name": "decide",
-          "line": 397
+          "line": 433
         },
         {
           "name": "_read",
-          "line": 420
+          "line": 458
         },
         {
           "name": "_receipt",
-          "line": 447
+          "line": 492
         },
         {
           "name": "_submit",
-          "line": 452
+          "line": 498
         },
         {
           "name": "_proof_refs",
-          "line": 496
+          "line": 545
         },
         {
           "name": "_finish_view",
-          "line": 502
+          "line": 551
         },
         {
           "name": "finish",
-          "line": 508
+          "line": 558
         },
         {
           "name": "validate_finish",
-          "line": 572
+          "line": 624
         },
         {
           "name": "seal_finish",
-          "line": 580
+          "line": 632
         },
         {
           "name": "revalidate",
-          "line": 609
+          "line": 664
         }
       ]
     },
@@ -2715,18 +2730,22 @@
     },
     {
       "path": "src/security_runtime/dependency_inputs.py",
-      "sha256": "588daa32790cf53d6f79301822be3f3f91bd50b9ff201ab59616102f1d10effb",
+      "sha256": "75e2f4d9f42a710772fa03c289d676f4b11917ef1f8513963668df29cfb44819",
       "purpose": "Dependency input identity shared by discovery and incremental planning.",
       "symbols": [
         {
           "name": "is_dependency_input",
-          "line": 32
+          "line": 39
+        },
+        {
+          "name": "is_static_only_dependency_input",
+          "line": 44
         }
       ]
     },
     {
       "path": "src/security_runtime/development_check.py",
-      "sha256": "3cfb50eefaf61236ec13c0d06c4979ca94350180832752a2b64ba480c0af7f06",
+      "sha256": "e90b34dad6f21a3aea9761ecadaaac4a60461cce6189affeba888fdb9cc8f044",
       "purpose": "Observed-file development checks, without a before-edit workspace baseline.",
       "symbols": [
         {
@@ -2787,87 +2806,87 @@
         },
         {
           "name": "DevelopmentCheckStore.prune",
-          "line": 191
+          "line": 192
         },
         {
           "name": "DevelopmentCheckStore.append",
-          "line": 211
+          "line": 212
         },
         {
           "name": "legacy_guard",
-          "line": 250
+          "line": 255
         },
         {
           "name": "projection",
-          "line": 271
+          "line": 276
         },
         {
           "name": "DevelopmentCheckService",
-          "line": 345
+          "line": 350
         },
         {
           "name": "DevelopmentCheckService.__init__",
-          "line": 346
+          "line": 351
         },
         {
           "name": "DevelopmentCheckService.store",
-          "line": 353
+          "line": 358
         },
         {
           "name": "DevelopmentCheckService._prewarm",
-          "line": 356
+          "line": 361
         },
         {
           "name": "DevelopmentCheckService.scan_path",
-          "line": 362
+          "line": 367
         },
         {
           "name": "DevelopmentCheckService._wake",
-          "line": 369
+          "line": 374
         },
         {
           "name": "DevelopmentCheckService.begin",
-          "line": 387
+          "line": 392
         },
         {
           "name": "DevelopmentCheckService.record",
-          "line": 421
+          "line": 426
         },
         {
           "name": "DevelopmentCheckService.declare_outputs",
-          "line": 432
+          "line": 437
         },
         {
           "name": "DevelopmentCheckService.finish",
-          "line": 450
+          "line": 455
         },
         {
           "name": "DevelopmentCheckService.finish_and_wait",
-          "line": 502
+          "line": 507
         },
         {
           "name": "DevelopmentCheckService.complete",
-          "line": 511
+          "line": 516
         },
         {
           "name": "DevelopmentCheckService.wait_saved",
-          "line": 522
+          "line": 527
         },
         {
           "name": "DevelopmentCheckService.deliveries",
-          "line": 569
+          "line": 574
         },
         {
           "name": "DevelopmentCheckService.saved_result",
-          "line": 578
+          "line": 583
         },
         {
           "name": "DevelopmentCheckService.get",
-          "line": 605
+          "line": 610
         },
         {
           "name": "record_hook",
-          "line": 678
+          "line": 683
         }
       ]
     },
@@ -3118,20 +3137,32 @@
     },
     {
       "path": "src/security_runtime/development_report.py",
-      "sha256": "dd7ea1329551fcdf8d6ff621566deb3f5b4da0a86bf71a011071ec667d2db0d5",
+      "sha256": "8d73488ea128c268db2f77b9b9078a1ff8adda1466e4b9742fd824b596fcdefd",
       "purpose": "Product-owned Chinese risk reports from saved, version-checked facts.",
       "symbols": [
         {
           "name": "ReportContent",
-          "line": 9
+          "line": 14
         },
         {
           "name": "render_risk",
-          "line": 19
+          "line": 24
+        },
+        {
+          "name": "review_label",
+          "line": 64
+        },
+        {
+          "name": "render_sections",
+          "line": 70
+        },
+        {
+          "name": "render_dependency_group",
+          "line": 95
         },
         {
           "name": "business_coverage",
-          "line": 59
+          "line": 132
         }
       ]
     },
@@ -3179,7 +3210,7 @@
     },
     {
       "path": "src/security_runtime/development_risks.py",
-      "sha256": "16ed26a45d9d90a44df7723866d626d598b02e5a2625620925d943dbf04f064f",
+      "sha256": "48e0836faa2b9b845bdcdac634408b4ac1bd80e74b35b8f13c07c782333e13a5",
       "purpose": "Version-bound development findings and repairs, independent of scanner truth.",
       "symbols": [
         {
@@ -3208,99 +3239,103 @@
         },
         {
           "name": "current_assessment",
-          "line": 178
+          "line": 179
         },
         {
           "name": "current_risk",
-          "line": 195
+          "line": 196
+        },
+        {
+          "name": "report_finding",
+          "line": 207
         },
         {
           "name": "digest",
-          "line": 206
+          "line": 220
         },
         {
           "name": "DevelopmentRiskError",
-          "line": 210
+          "line": 224
         },
         {
           "name": "DevelopmentRiskError.__init__",
-          "line": 211
-        },
-        {
-          "name": "require",
-          "line": 216
-        },
-        {
-          "name": "safe",
-          "line": 221
-        },
-        {
-          "name": "DevelopmentRisks",
           "line": 225
         },
         {
-          "name": "DevelopmentRisks.__init__",
-          "line": 226
+          "name": "require",
+          "line": 230
         },
         {
-          "name": "DevelopmentRisks.fresh",
-          "line": 234
+          "name": "safe",
+          "line": 235
         },
         {
-          "name": "DevelopmentRisks.load",
+          "name": "DevelopmentRisks",
           "line": 239
         },
         {
+          "name": "DevelopmentRisks.__init__",
+          "line": 240
+        },
+        {
+          "name": "DevelopmentRisks.fresh",
+          "line": 248
+        },
+        {
+          "name": "DevelopmentRisks.load",
+          "line": 253
+        },
+        {
           "name": "DevelopmentRisks.current_check",
-          "line": 247
+          "line": 261
         },
         {
           "name": "DevelopmentRisks.read",
-          "line": 252
+          "line": 266
         },
         {
           "name": "DevelopmentRisks.evidence",
-          "line": 280
+          "line": 294
         },
         {
           "name": "DevelopmentRisks.import_scanner",
-          "line": 296
+          "line": 310
         },
         {
           "name": "DevelopmentRisks.publish_scan",
-          "line": 326
+          "line": 340
         },
         {
           "name": "DevelopmentRisks.sync_scanner",
-          "line": 339
+          "line": 353
         },
         {
           "name": "DevelopmentRisks.submit",
-          "line": 344
+          "line": 358
         },
         {
           "name": "DevelopmentRisks._submit",
-          "line": 354
+          "line": 368
         },
         {
           "name": "DevelopmentRisks.get",
-          "line": 626
+          "line": 642
         },
         {
           "name": "DevelopmentRisks.prepare_fix",
-          "line": 722
+          "line": 740
         },
         {
           "name": "DevelopmentRisks.resolve",
-          "line": 777
+          "line": 795
         },
         {
           "name": "DevelopmentRisks.manage",
-          "line": 810
+          "line": 828
         },
         {
           "name": "DevelopmentRisks.disposition",
-          "line": 825
+          "line": 843
         }
       ]
     },
@@ -3403,7 +3438,7 @@
     },
     {
       "path": "src/security_runtime/development_views.py",
-      "sha256": "11aeb3932e8b2fa4f1e2f5f175b9b191ac688fa3e89849a8f0d2ecde380f59a6",
+      "sha256": "dec19f176d071862b5c7ba2aaf97eeeb25c4c5cdc76eca22921c295459f1aa70",
       "purpose": "Compact MCP projections; never change saved risks or review requirements.",
       "symbols": [
         {
@@ -6210,7 +6245,7 @@
     },
     {
       "path": "src/security_runtime/incremental_audit.py",
-      "sha256": "fba2b33e67017c67cd8f437c32d204e8defe09d1728d8b037b619af5d2d1b8ff",
+      "sha256": "701b04ff860d3700d2b48aae295af0864a44ef3230b2c01b109497873f6604ef",
       "purpose": "Transactional, I/O-free state transitions for incremental business audits.",
       "symbols": [
         {
@@ -6239,35 +6274,35 @@
         },
         {
           "name": "cutoff",
-          "line": 85
+          "line": 87
         },
         {
           "name": "authenticate",
-          "line": 116
+          "line": 120
         },
         {
           "name": "claim",
-          "line": 126
+          "line": 130
         },
         {
           "name": "renew",
-          "line": 164
+          "line": 168
         },
         {
           "name": "receive",
-          "line": 170
+          "line": 174
         },
         {
           "name": "complete",
-          "line": 197
+          "line": 201
         },
         {
           "name": "cancel",
-          "line": 230
+          "line": 234
         },
         {
           "name": "progress",
-          "line": 236
+          "line": 240
         }
       ]
     },
@@ -15645,7 +15680,7 @@
     },
     {
       "path": "src/security_runtime/tasks/ownership.py",
-      "sha256": "998849053bf682f132a72437f261332adf37c9e599b64738af9975ab446a9a0e",
+      "sha256": "0e0d3bfec425dc38bc8aab8f176c3576502dc1d9d6cfc6c0c178a56dccafcf0d",
       "purpose": "Internal task routing scopes; never an edit grant or a client-supplied owner.",
       "symbols": [
         {
@@ -15674,39 +15709,39 @@
         },
         {
           "name": "current_owner",
-          "line": 144
+          "line": 146
         },
         {
           "name": "connection_owner",
-          "line": 147
+          "line": 149
         },
         {
           "name": "session_owner",
-          "line": 150
+          "line": 152
         },
         {
           "name": "record_owner",
-          "line": 154
+          "line": 156
         },
         {
           "name": "valid_owner",
-          "line": 157
+          "line": 159
         },
         {
           "name": "owner_scope",
-          "line": 164
+          "line": 166
         },
         {
           "name": "process_stamp",
-          "line": 171
+          "line": 173
         },
         {
           "name": "writer_identity",
-          "line": 213
+          "line": 215
         },
         {
           "name": "writer_gone",
-          "line": 218
+          "line": 220
         }
       ]
     },
@@ -17636,7 +17671,7 @@
     },
     {
       "path": "src/security_runtime/user_config.py",
-      "sha256": "073e7f895b1871d7940dfe4140f0dd8d1bd78daf4fe4dd831e8084d36e7684a3",
+      "sha256": "372f9404ab55b1f7301b954af73208342cf9c699aeb3e6dfd5d0c803d1b29797",
       "purpose": "User-owned product preferences, independent of project source and install versions.",
       "symbols": [
         {
@@ -17669,7 +17704,7 @@
         },
         {
           "name": "save_config",
-          "line": 156
+          "line": 166
         }
       ]
     },

@@ -153,7 +153,8 @@ def review_progress(check, row):
                         reasons=b.get('uncovered') or b.get('limitations', []))
                      for name, b in latest_business.items() if business_coverage(b) != 'COMPLETE']
     excluded = (check.get('result') or {}).get('generated_outputs', {}).get('excluded_paths', [])
-    pending_paths = sorted(set(check['observed_paths']) - set(excluded) - coverage)
+    from .business_scope import required_paths
+    pending_paths = sorted(set(required_paths(check)) - set(excluded) - coverage)
     imported = (check.get('risk_import_status', 'AVAILABLE') == 'AVAILABLE' and
                 row.get('imported_scan_id') == check.get('scan_id'))
     scanner_done = current and imported and not (candidates - assessed)
@@ -201,6 +202,19 @@ def current_risk(check, risk):
     if observed is None:
         return risk
     return dict(risk, finding=observed['finding'], decision='INCONCLUSIVE', status='OPEN', assessment=None)
+
+
+def report_finding(risk, scan_id):
+    finding = risk['finding']
+    if finding['category'] == 'dependency':
+        for observation in reversed(risk['observations']):
+            if observation['source'] == 'SCANNER' and observation.get('scan_id') == scan_id:
+                original = observation['finding']
+                if original['category'] == 'dependency':
+                    return dict(finding, technical_details=original.get('technical_details', {}),
+                                scanner_sources=original.get('scanner_sources', []),
+                                description=original.get('description') or finding['description'])
+    return finding
 
 
 def digest(value):
@@ -575,8 +589,10 @@ class DevelopmentRisks:
                 coverage = {b['file_path']: b for r in row['reviews'] if r.get('audit_id') == audit_id
                             for b in r.get('business_reviews', [])}
                 covered = {k for k,b in coverage.items() if business_coverage(b) == 'COMPLETE'}
-                current['parallel_audit']['status'] = ('COMPLETE' if set(check['observed_paths']) <= covered else
-                    'PARTIAL' if set(check['observed_paths']) <= set(coverage) else 'RUNNING')
+                from .business_scope import required_paths
+                required = set(required_paths(check))
+                current['parallel_audit']['status'] = ('COMPLETE' if required <= covered else
+                    'PARTIAL' if required <= set(coverage) else 'RUNNING')
                 current['parallel_audit']['covered_paths'] = sorted(covered)
                 current['parallel_audit']['reviewed_paths'] = sorted(coverage)
             if stream_commit is not None:
@@ -673,7 +689,9 @@ class DevelopmentRisks:
         if whole_report:
             limit = max(1, len(risks))
         from .risk_management import revision
-        items = [dict(id=r['id'], **({'revision':revision(r)} if include_history else {}), finding=dict(r['finding'], status=r['status']), decision=r['decision'], status=r['status'],
+        items = [dict(id=r['id'], **({'revision':revision(r)} if include_history else {}),
+                      finding=dict(report_finding(r, batch_version[1]) if batch_version is not None
+                                   else r['finding'], status=r['status']), decision=r['decision'], status=r['status'],
                       disposition=r.get('disposition', 'ACTIVE'),
                       reminder_suppressed=r.get('disposition', 'ACTIVE') != 'ACTIVE' or r['decision'] == 'DISMISSED'
                           or r['status'] == 'CODE_REVIEWED_RESOLVED',

@@ -28,7 +28,18 @@ DEPENDENCIES = {
 }
 DEPENDENCY_NAMES = frozenset(DEPENDENCIES)
 
+# These inputs declare or lock dependency versions. Build scripts and
+# mixed-purpose project manifests retain their normal business review scope.
+STATIC_ONLY_DEPENDENCY_NAMES = frozenset({
+    'requirements.txt', 'poetry.lock', 'Pipfile.lock', 'package-lock.json',
+    'yarn.lock', 'pnpm-lock.yaml', 'gradle.lockfile', 'buildscript-gradle.lockfile', 'go.sum',
+})
+
 
 def is_dependency_input(path: str | PurePath) -> bool:
     """Recognize a manifest/lockfile in a validated relative path on either OS."""
     return str(path).replace("\\", "/").rsplit("/", 1)[-1] in DEPENDENCY_NAMES
+
+
+def is_static_only_dependency_input(path: str) -> bool:
+    return path.replace('\\', '/').rsplit('/', 1)[-1] in STATIC_ONLY_DEPENDENCY_NAMES

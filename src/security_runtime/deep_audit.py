@@ -10,7 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import audit_assets, incremental_audit as stream
 from .development_risks import BusinessReview, Observation, require, safe
 from .development_views import EvidenceWindow, read_contexts
+from .dependency_inputs import is_static_only_dependency_input
+from .business_scope import required_paths
 from .review_delivery import json_bytes, response_budget
+from .performance_trace import timed
 from .scan_request import relative_path
 from .user_config import batch_config
 
@@ -72,8 +75,10 @@ def status(job):
                 stage=job['stage'], wave=job['wave'], worker_limit=job['worker_limit'],
                 worker_count=len(job['workers']), stop_reason=job.get('stop_reason'),
                 windows_left=MAX_WINDOWS - job['windows_used'],
+                audit_timing=job.get('timing', {}),
                 tasks=[dict(id=t['id'], direction=t['direction'], state=t['state'], wave=t['wave'],
                             acceptance=t.get('acceptance', ''),
+                            timing=t.get('timing', {}),
                             planner_decision=t.get('planner_decision', 'PENDING'))
                        for t in job['tasks']])
 
@@ -108,20 +113,28 @@ def _unresolved(job):
             for i, gap in enumerate(t['result']['gaps']) if f"{t['id']}:{i}" not in resolved]
 
 
+@timed('deep_audit.prepare')
 def prepare(risks, related_paths, host_parallel):
+    started_at = time.time()
     check = risks.current_check()
     policy = batch_config(check)
     require(policy['agent']['audit_business_logic'] and
             policy['development']['business_audit_mode'] == 'deep', 'DEEP_AUDIT_DISABLED')
     existing = current(check)
     if existing:
+        if existing['stage'] in {'COMPLETE', 'PARTIAL'}:
+            return _finish_view(existing)
         return _initial_view(existing) if existing['wave'] == 0 else _planner_view(existing)
-    if check['owner'].get('host') != 'codex' or not host_parallel:
+    observed = list(check['observed_paths'])
+    require(observed, 'BUSINESS_AUDIT_NO_OBSERVED_PATHS')
+    paths = required_paths(check)
+    if 'business_audit_paths' not in check:
+        paths = [path for path in paths if not is_static_only_dependency_input(path)]
+    static_only = set(observed) - set(paths)
+    if paths and (check['owner'].get('host') != 'codex' or not host_parallel):
         return fallback(risks, check, related_paths, 'HOST_PARALLEL_UNAVAILABLE')
-    paths = list(check['observed_paths'])
-    require(paths, 'BUSINESS_AUDIT_NO_OBSERVED_PATHS')
     related = sorted({relative_path(path) for path in related_paths} - set(paths))
-    windows, nodes, edges, gaps = audit_assets.plan(risks.root, paths, related)
+    windows, nodes, edges, gaps = audit_assets.plan(risks.root, paths, related) if paths else ([], [], [], [])
     context = read_contexts(risks, [EvidenceWindow(**w, related=w['file_path'] in related)
                                     for w in windows])
     graph = audit_assets.project(nodes, edges, gaps, context['evidence'])
@@ -130,7 +143,7 @@ def prepare(risks, related_paths, host_parallel):
     # Reserve half of the remaining budget for readable source excerpts so the
     # first package never degrades into bare paths and line numbers.
     audit_assets.bound(graph, max(2000, budget // 2))
-    if not graph['nodes']:
+    if paths and not graph['nodes']:
         return fallback(risks, check, related, 'NO_EVIDENCE_BACKED_ASSETS')
     package = audit_assets.first_package(context['evidence'], budget - json_bytes(graph))
     with risks.checks.transaction() as db:
@@ -139,15 +152,19 @@ def prepare(risks, related_paths, host_parallel):
         require(not current(row), 'DEEP_AUDIT_ALREADY_PREPARED')
         require(not (row.get('audit_delegate') or {}).get('agent_ref') or
                 row['audit_delegate'].get('revoked'), 'DEEP_AUDIT_STANDARD_EXECUTOR_ACTIVE')
-        stream.record_changes(row, paths if not row.get('audit_stream') else [])
+        stream.record_changes(row, observed if not row.get('audit_stream') else [])
         round_id = stream.progress(row)['round_id']
         job = dict(dirty_seq=row['dirty_seq'], round_id=round_id, wave=0, stage='PLANNING',
-                   asset_graph=graph, first_package=package, paths=paths, related=related, tasks=[],
+                   asset_graph=graph, first_package=package, paths=paths, static_only_paths=sorted(static_only),
+                   related=related, tasks=[],
                    workers={}, board=dict(seq=0, entries=[], requests={}),
                    worker_limit=policy['development']['business_audit_workers'],
-                   windows_used=len(windows), deadline=time.time() + DEADLINE_SECONDS)
+                   windows_used=len(windows), deadline=time.time() + DEADLINE_SECONDS,
+                   timing=dict(prepare_started_at=started_at, prepared_at=time.time()))
         row['deep_audit'] = job
         risks.checks._put(db, risks.ref, row)
+    if not paths:
+        return finish(risks, '本批没有需要业务审计回执的文件。')
     return _initial_view(job)
 
 
@@ -167,6 +184,7 @@ def _initial_view(job):
     return dict(status(job), asset_graph=job['asset_graph'],
                 first_package=job.get('first_package', []),
                 changed_paths=job['paths'][:50], execution_mode='deep',
+                static_only_paths=job.get('static_only_paths', [])[:50],
                 plan_task_schema=AuditTask.model_json_schema(),
                 planner_instruction='按业务问题规划最多 4 个只读任务，绑定 SOURCE_REGION 或定位未知的 FILE 资产 ID，'
                 'deep_plan 的 tasks 每项严格使用 plan_task_schema 中的字段；'
@@ -206,6 +224,7 @@ def manage(risks, action, *, tasks=(), agent_ref=None, reason=None, related_path
                         for ref in _proof_refs(receipt['payload']):
                             risks.evidence(ledger, [ref])
             _plan(job, tasks)
+            job.setdefault('timing', {})[f"wave_{job['wave']}_planned_at"] = time.time()
         elif action == 'authorize_paths':
             task = next((t for t in job['tasks'] if t['id'] == task_id), None)
             require(task and task['state'] in {'QUEUED', 'RUNNING'}, 'DEEP_AUDIT_TASK_CHANGED')
@@ -222,7 +241,8 @@ def manage(risks, action, *, tasks=(), agent_ref=None, reason=None, related_path
                     and agent_ref not in job['workers'] and
                     len(job['workers']) < job['worker_limit'], 'DEEP_AUDIT_WORKER_LIMIT')
             token = 'deep1-' + secrets.token_hex(32)
-            job['workers'][agent_ref] = dict(token_hash=hashlib.sha256(token.encode()).hexdigest())
+            job['workers'][agent_ref] = dict(token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                                            registered_at=time.time())
         risks.checks._put(db, risks.ref, row)
     result = status(job)
     if token:
@@ -282,6 +302,8 @@ def _claim(row, job, agent_ref, token):
         if task['state'] == 'RUNNING' and batches[task['batch_id']]['lease_until'] <= now:
             stream.cancel(row, task['batch_id'])
             task['state'] = 'QUEUED'
+            timing = task.setdefault('timing', {})
+            timing['expired_attempts'] = timing.get('expired_attempts', 0) + 1
     for task in job['tasks']:
         if task['state'] == 'RUNNING' and batches[task['batch_id']]['agent_ref'] == agent_ref:
             return task
@@ -295,6 +317,10 @@ def _claim(row, job, agent_ref, token):
             status='RUNNING', agent_ref=agent_ref, token_hash=hashlib.sha256(token.encode()).hexdigest(),
             created_at=now, lease_until=min(now + stream.LEASE_SECONDS, job['deadline']))
         task.update(state='RUNNING', batch_id=identifier)
+        timing = task.setdefault('timing', {})
+        for key in ('first_evidence_at', 'last_evidence_at', 'read_calls', 'read_ms', 'verified_at', 'submit_ms'):
+            timing.pop(key, None)
+        timing.update(claimed_at=now, registered_at=job['workers'][agent_ref].get('registered_at', now))
         return task
     return None
 
@@ -327,7 +353,17 @@ def process(risks, action, *, audit_token, agent_ref, batch_id=None, request_id=
             if task:
                 output['task'] = {k: v for k, v in task.items() if k != 'result'}
                 output['assets'] = [n for n in job['asset_graph']['nodes'] if n['id'] in task['asset_ids']]
+                output['lease_until'] = row['audit_stream']['batches'][task['batch_id']]['lease_until']
+                output['submission_contract'] = dict(
+                    read_window_schema=EvidenceWindow.model_json_schema(),
+                    observation_schema=Observation.model_json_schema(),
+                    business_review_schema=BusinessReview.model_json_schema(),
+                    task_result_schema=TaskResult.model_json_schema())
                 output['instructions'] = ('按任务自行选择文件和行段，用 read 取证后直接 submit。'
+                    '沿用 child_call 中的身份字段。read 传 task.batch_id 和 windows，每窗仅使用 file_path、start_line、end_line'
+                    '（可选 related）；不用 task_id、asset_id 或 line_start/line_end。'
+                    'submit 传同一 batch_id、稳定 request_id、business_reviews 和 task_result；'
+                    '有发现时 observations 每项按 observation_schema 填写，无发现传空数组。'
                     '单窗可超过 80 行；遇到响应容量限制时缩短行段。无变更行定位的 FILE 提供总行数。'
                     '每个实际审阅的本轮文件提交一条 business_reviews，'
                     '含 file_path、rationale、同文件 evidence_refs 和 coverage；部分覆盖时列出 uncovered。'
@@ -412,12 +448,15 @@ def decide(risks, task_id, receipt_id, decision, reason):
         require(receipt and receipt['batch_id'] == task.get('batch_id'), 'DEEP_AUDIT_RECEIPT_UNKNOWN')
         task.update(planner_decision=decision, planner_reason=safe(reason).strip(),
                     decided_at=time.time())
+        task.setdefault('timing', {})['decided_at'] = task['decided_at']
         risks.checks._put(db, risks.ref, row)
     return dict(status(job), task=dict(id=task['id'], state=task['state'],
                                        planner_decision=decision))
 
 
+@timed('deep_audit.read')
 def _read(risks, token, agent_ref, batch_id, windows):
+    started = time.perf_counter()
     require(windows and len(windows) <= 20, 'AUDIT_WINDOWS_INVALID')
     with risks.checks.transaction() as db:
         row = risks.checks._get(db, risks.ref)
@@ -436,10 +475,16 @@ def _read(risks, token, agent_ref, batch_id, windows):
     with risks.checks.transaction() as db:
         row = risks.checks._get(db, risks.ref)
         job = authenticate(row, token, agent_ref)
-        _, batch = _task(row, job, batch_id, token, agent_ref)
+        task, batch = _task(row, job, batch_id, token, agent_ref)
         require(result['dirty_seq'] == job['dirty_seq'], 'AUDIT_ROUND_CHANGED')
         batch['issued_evidence'] = sorted(set(batch.get('issued_evidence', [])) |
                                           {e['evidence_ref'] for e in result['evidence']})
+        timing = task.setdefault('timing', {})
+        timing['read_calls'] = timing.get('read_calls', 0) + 1
+        timing['read_ms'] = round(timing.get('read_ms', 0) + (time.perf_counter() - started) * 1000, 3)
+        if result['evidence']:
+            timing['last_evidence_at'] = time.time()
+            timing.setdefault('first_evidence_at', timing['last_evidence_at'])
         risks.checks._put(db, risks.ref, row)
     return result
 
@@ -449,7 +494,9 @@ def _receipt(receipt, task, repeated=False):
                 status=receipt['status'], request_id=receipt['request_id'], scanner_run=False)
 
 
+@timed('deep_audit.submit')
 def _submit(risks, ledger, row, job, task, batch, token, request_id, observations, reviews, result):
+    started = time.perf_counter()
     from .audit_stream_service import _scrub
 
     values = [Observation.model_validate(v).model_dump() for v in observations]
@@ -490,6 +537,8 @@ def _submit(risks, ledger, row, job, task, batch, token, request_id, observation
     batch['status'] = 'COMPLETE'
     task.update(state='VERIFIED', request_id=request_id, result=payload['task_result'],
                 proof_paths=sorted(proof_paths), planner_decision='PENDING')
+    task.setdefault('timing', {}).update(verified_at=time.time(),
+                                        submit_ms=round((time.perf_counter() - started) * 1000, 3))
     return _receipt(receipt, task)
 
 
@@ -505,7 +554,9 @@ def _finish_view(job):
                 '也包括启动成功但登记失败的 Worker。以宿主回执核对退出；无法关闭时如实记录。')
 
 
+@timed('deep_audit.finish')
 def finish(risks, reason):
+    finish_started_at = time.time()
     check = risks.current_check()
     job = current(check)
     require(job, 'AUDIT_ROUND_CHANGED')
@@ -550,7 +601,7 @@ def finish(risks, reason):
     omitted = set(job['paths']) - reviews.keys()
     gaps.extend(f'{name} 缺少当前版本的审计回执' for name in sorted(omitted)[:30])
     gaps.extend(f'{name} 审计覆盖不足' for name, item in reviews.items() if item['coverage'] != 'COMPLETE')
-    if not job['tasks']:
+    if job['paths'] and not job['tasks']:
         gaps.append('未提交计划或宿主中断')
     if time.time() >= job['deadline'] or job['windows_used'] >= MAX_WINDOWS:
         gaps.append('本次审计共享预算已用完')
@@ -559,14 +610,15 @@ def finish(risks, reason):
     reviews = dict(list(reviews.items())[:50])
     commit = dict(deep=True, batch_id='deep-' + secrets.token_hex(12), round_id=job['round_id'],
                   snapshot=stream._digest(job), evidence_refs=sorted(proof), valid_paths=sorted(reviews),
-                  stop_reason=safe(reason), gaps=list(dict.fromkeys(gaps))[:40])
+                  stop_reason=safe(reason), gaps=list(dict.fromkeys(gaps))[:40],
+                  finish_started_at=finish_started_at)
     risks._submit([v for v in list(values.values())[:50] if v['file_path'] in reviews],
         job['dirty_seq'], business_reviews=list(reviews.values()), return_risks=False,
         scan_id=None, audit_id=None, stream_commit=commit)
     # Successful publication sealed this snapshot even if another edit now
     # makes it historical. Return that round's cleanup handoff.
     return _finish_view(dict(job, stage='PARTIAL' if commit['gaps'] else 'COMPLETE',
-                             stop_reason=commit['stop_reason']))
+                             stop_reason=commit['stop_reason'], timing=commit['sealed_timing']))
 
 
 def validate_finish(risks, row, check, commit):
@@ -604,6 +656,9 @@ def seal_finish(check, commit, business_reviews):
                stop_reason=commit['stop_reason'], gaps=commit['gaps'],
                reviewed_paths=commit['valid_paths'], published_evidence=commit['evidence_refs'],
                publication_id=identifier)
+    timing = job.setdefault('timing', {})
+    timing.update(finish_started_at=commit['finish_started_at'], sealed_at=time.time())
+    commit['sealed_timing'] = dict(timing)
 
 
 def revalidate(risks, check, row):

@@ -35,12 +35,14 @@ def graphs(check):
             nodes.append(dict(id=task['id'], kind='TASK', title=task['direction'],
                 question=task['question'], acceptance=task.get('acceptance', ''), state=task['state'],
                 planner_decision=task.get('planner_decision', 'PENDING'), wave=task['wave'],
+                timing=task.get('timing', {}),
                 asset_ids=task['asset_ids'], depends_on=task['depends_on'],
                 conclusion=result.get('conclusion'), hypotheses=result.get('hypotheses', []),
                 evidence_refs=result.get('evidence_refs', []), gaps=result.get('gaps', [])))
         return dict(round_id=round_id, dirty_seq=check['dirty_seq'], asset_graph=job['asset_graph'],
                     board=(job.get('board') or {}).get('entries', []),
                     audit_graph=dict(tasks=nodes, status=job['stage'], stop_reason=job.get('stop_reason'),
+                                     audit_timing=job.get('timing', {}),
                                      gaps=job.get('gaps', []), reviewed_paths=job.get('reviewed_paths', [])))
     assets, links, gaps, tasks = {}, [], [], []
     result = progress(check)
@@ -75,6 +77,8 @@ def report_lines(check):
     job = check.get('deep_audit') or {}
     active = job.get('dirty_seq') == check['dirty_seq']
     if active and audit['status'] == 'COMPLETE':
+        if not job['paths'] and job.get('static_only_paths'):
+            return ['本轮没有需要业务审计回执的文件。']
         return ['深度业务审计本轮计划范围已完成。']
 
     lines = []

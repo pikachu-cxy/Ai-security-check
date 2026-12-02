@@ -67,6 +67,8 @@ def record_changes(check, paths):
                 task['state'] = 'SUPERSEDED'
     for name in names:
         affected.update(stream['dependents'].get(name, []))
+    if 'business_audit_paths' in check:
+        affected &= set(check['business_audit_paths'])
     # A frozen historical input cannot be re-read after a subsequent edit.
     # Retain its pending obligation explicitly, but never starve newer work.
     for older in stream['rounds']:
@@ -97,6 +99,8 @@ def cutoff(check, paths=None):
         if paths is not None:
             related = {p for targets in stream['dependents'].values() for p in targets}
             allowed = set(paths) | related
+            if 'business_audit_paths' in check:
+                allowed &= set(check['business_audit_paths'])
             for name, seq in current['required'].items():
                 if name not in allowed and stream.get('latest_versions', {}).get(name) == seq:
                     stream['latest_versions'].pop(name, None)
@@ -243,7 +247,10 @@ def progress(check, round_id=None, *, now=None):
     now = time.time() if now is None else now
     active = [b for b in stream['batches'].values() if b['round_id'] == current['round_id']
               and b['status'] in {'RUNNING', 'RECEIVED'}]
-    pending = sorted(current['pending'])
+    deep = check.get('deep_audit') or {}
+    excluded = (deep.get('static_only_paths', []) if deep.get('round_id') == current['round_id']
+                and deep.get('dirty_seq') == check['dirty_seq'] else [])
+    pending = sorted(set(current['pending']) - set(excluded))
     superseded = sorted(set(pending) & set(current.get('superseded', {})))
     state = ('COMPLETE' if current['cutoff_seq'] is not None else 'CAUGHT_UP') if not pending else (
         'SUPERSEDED' if pending == superseded else

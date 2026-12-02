@@ -158,6 +158,8 @@ OpenGrep macOS 载荷复用：`opengrep_payload.py` 在安装/显式准备时从
 | 修改范围 | 源码入口 | 定向验证 |
 | --- | --- | --- |
 | 审计模式默认值与宿主分流 | `user_config.py`、`business_audit.py:offer` | `tests/test_user_config_stop.py`、`tests/test_host_development_parity.py` |
+| 业务文件白名单与待审范围 | `business_scope.py`、`user_config.py`、`incremental_audit.py`、`deep_audit.py` | `tests/test_deep_audit.py`、`tests/test_audit_stream_service.py` |
+| 依赖报告汇总 | `development_report.py` | `tests/test_development_risks.py` |
 | 通用源码片段与首包 | `audit_assets.py`、`audit_stream_service.py:process` | `tests/test_audit_assets.py`、`tests/test_audit_stream_service.py` |
 | Planner 协议、黑板、任务租约与最终发布 | `deep_audit.py`、`incremental_audit.py`、`development_risks.py`、`mcp_tools/development_check.py` | `tests/test_deep_audit.py`、`tests/test_incremental_audit.py`、`tests/test_business_audit.py` |
 | 原报告交付和两图追溯 | `development_views.py`、`development_stop.py`、`audit_graph_view.py`、`risk_dashboard.py`、`assets/risk_dashboard.html` | `tests/test_deep_audit.py`、`tests/test_dashboard_delivery.py`、`tests/test_risk_dashboard_ui.cjs` |

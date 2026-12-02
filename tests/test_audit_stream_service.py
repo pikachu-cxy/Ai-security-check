@@ -32,6 +32,37 @@ def test_child_direct_save_idempotent_after_unrelated_request(sample):
         process(risks,'submit',**dict(kw,business_reviews=[dict(review,rationale='Different payload')]))
 
 
+def test_standard_worker_can_retry_after_removing_deep_task_result(sample):
+    risks, args, batch, review = child(sample)
+    kw = dict(batch_id=batch['batch_id'], request_id='standard-retry', business_reviews=[review], **args)
+    rejected = process(risks, 'submit', task_result={'conclusion': 'Reviewed'}, **kw)
+    assert rejected['field_errors'] == [{'field': 'task_result', 'code': 'FORBIDDEN_IN_STANDARD_MODE'}]
+    assert rejected['recoverable'] and not rejected['review_saved']
+    saved = process(risks, 'submit', **kw)
+    assert saved['review_saved'] and not saved.get('repeated')
+
+
+def test_standard_worker_claims_code_and_explicit_business_config(sample):
+    import os
+    from pathlib import Path
+    from security_runtime.development_risks import DevelopmentRisks, review_progress
+
+    root, service, _, _ = sample
+    config = Path(os.environ['SECURITY_RUNTIME_CONFIG'])
+    config.write_text('[agent]\naudit_business_logic=true\n[development]\nbusiness_audit_mode="standard"\n'
+                      'business_audit_extra_paths=["refund.yml"]\n', encoding='utf-8')
+    ref = service.begin(root, 'business-whitelist')['check_ref']
+    paths = ['query.py', 'refund.yml', 'other.yml', 'README.md', 'build.gradle', 'no_extension']
+    for path in paths[1:]:
+        (root / path).write_text('fixture\n', encoding='utf-8')
+    service.record(root, ref, paths)
+    risks, _, batch, _ = child((root, service, ref, DevelopmentRisks(service, root, ref)))
+    check = risks.current_check()
+    assert set(check['observed_paths']) == set(paths)
+    assert set(batch['versions']) == {'query.py', 'refund.yml'}
+    assert review_progress(check, risks.load())['pending_business_paths'] == ['query.py', 'refund.yml']
+
+
 def test_command_host_new_edit_continues_bound_executor_without_registration(sample):
     from security_runtime.business_audit import offer
     root, service, ref, _ = sample

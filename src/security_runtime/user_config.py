@@ -26,7 +26,7 @@ DEFAULTS = {
         'update_interval_seconds': 0, 'stale_policy': 'allow_with_gap'}},
     'agent': {'review_scanner_findings': True, 'audit_business_logic': False},
     'development': {'business_audit_delivery': 'fast', 'review_response_bytes': 65536, 'repair_recheck_enabled': False,
-                    'business_audit_mode': 'deep', 'business_audit_workers': 2,
+                    'business_audit_mode': 'deep', 'business_audit_workers': 2, 'business_audit_extra_paths': [],
                     'stop_fallback': {'enabled': True, 'wait_mode': 'bounded', 'native_wait_seconds': 18, 'wait_timeout_seconds': 120, 'max_continuations': 2}},
 }
 
@@ -130,6 +130,16 @@ def validate_preferences(values):
     if (values['development']['business_audit_mode'] not in {'standard', 'deep'}
             or values['development']['business_audit_workers'] not in {2, 3}):
         raise ValueError('USER_CONFIG_INVALID_DEEP_AUDIT')
+    from .scan_request import relative_path
+    extra_paths = values['development']['business_audit_extra_paths']
+    if len(extra_paths) > 200:
+        raise ValueError('USER_CONFIG_INVALID_LIST')
+    for path in extra_paths:
+        relative_path(path)
+        if any(char in path for char in '*?[]'):
+            raise ValueError('USER_CONFIG_INVALID_BUSINESS_AUDIT_PATH')
+    if len(set(extra_paths)) != len(extra_paths):
+        raise ValueError('USER_CONFIG_INVALID_LIST')
     for section in (*values['scan'].values(), values['storage']['explicit_scan_jobs'], values['storage']['scan_publication']):
         if any(type(v) is not int or v < 0 for v in section.values()):
             raise ValueError('USER_CONFIG_LIMIT_MUST_BE_NONNEGATIVE_INTEGER')
