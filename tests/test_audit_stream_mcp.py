@@ -246,9 +246,10 @@ def test_deep_round_exposes_board_and_reserves_acceptance_for_the_parent(endpoin
                 line_start=2, line_end=2, category='business_logic', title='需核对调用约定',
                 description='该任务需核对调用方约定', impact='调用约定尚未核实',
                 fix_advice='核对调用约定', severity='UNRATED', decision='INCONCLUSIVE',
-                rationale='当前仅有函数证据', evidence_refs=[proof])
+                rationale='当前仅有函数证据', evidence_refs=[proof],
+                report_content=dict(title='查询调用约定待核对', problem='当前仅有查询函数证据'))
             review = dict(file_path='query.py', rationale='已审阅本文件', evidence_refs=[proof], coverage='COMPLETE')
-            conclusion = dict(conclusion='已审阅查询函数', evidence_refs=[proof])
+            conclusion = dict(conclusion='已审阅查询函数', evidence_refs=[proof], gaps=['未检查线上部署'])
             rejected = await call_child(client, child, 'submit', batch_id=batch,
                 request_id='mcp-deep-0001', observations=[observation], business_reviews=[], task_result=conclusion)
             assert rejected.isError and decode(rejected)['reason_code'] == 'AUDIT_FINDING_WITHOUT_COVERAGE'
@@ -257,14 +258,21 @@ def test_deep_round_exposes_board_and_reserves_acceptance_for_the_parent(endpoin
                 request_id='mcp-deep-0001', observations=[dict(observation, line_end=3)],
                 business_reviews=[review], task_result=conclusion)
             assert rejected.isError and decode(rejected)['reason_code'] == 'DEVELOPMENT_RISK_LOCATION_UNREAD'
+            assert 'report_content' in decode(rejected)['message']
             submitted = decode(await call_child(client, child, 'submit', batch_id=batch,
                 request_id='mcp-deep-0001', task_result=conclusion,
                 observations=[observation], business_reviews=[review]))
             assert submitted['status'] == 'VERIFIED'
+            status = await parent(client, root, ref, 'deep_status')
+            gap, = status['conclusions'][0]['gap_items']
             decided = await parent(client, root, ref, 'deep_decide_task',
                 task_id=claimed['task']['id'], receipt_id='mcp-deep-0001',
-                decision='ACCEPTED', reason='结论与证据一致')
+                decision='ACCEPTED', reason='线上部署超出本轮查询绑定范围',
+                gap_decisions=[dict(gap_id=gap['id'], scope='OUT_OF_SCOPE')])
             assert decided['task']['planner_decision'] == 'ACCEPTED'
             finished = await parent(client, root, ref, 'deep_finish', reason='计划内任务已接受')
             assert finished['stage'] == 'COMPLETE'
+            assert finished['limitations'] == ['未检查线上部署']
+            assessment = next(iter(risks.load()['risks'].values()))['assessments'][-1]
+            assert assessment['report_content']['title'] == '查询调用约定待核对'
     asyncio.run(run())

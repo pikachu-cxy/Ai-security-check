@@ -58,6 +58,8 @@ Windows 原生安装在构造配置所有权服务前调用 `windows-user-direct
 
 Observation/ScannerReview 增加可选 report_content（title/problem/impact/advice/unknowns/function_name），旧 report_text 保留；产品固定生成中文报告。INCONCLUSIVE 已保存即复核执行完成，仍是待确认风险，inconclusive_scanner_ids 单列；未提交候选才列 pending_scanner_ids。BusinessReview 增加 coverage、uncovered，pending_business_paths 不包含已审路径；真实缺口通过 business_coverage_gaps 单列，旧未分类限制不自动变完整。
 
+Worker 的发现位置超出已取证范围时，沿原批次和请求 ID 修正位置或证据引用，保留原有 `report_content`。报告识别常见的业务逻辑类别写法。宿主业务审阅缺少中文说明时，显示已保存的具体原文。
+
 set_development_risk_disposition 支持 decision 标准字段和 disposition 兼容别名，冲突拒绝；新增 reason、expected_seq、expected_revision、request_id。include_history=true 的风险读取提供 revision。旧无 reason 请求明确记录原因未填写，不虚构；无 request_id 的相同当前决定有界去重，显式编号重试复用首次 CAS 版本。返回 saved/repeated/revision/disposition，用户 EXCLUDE 不等于技术 DISMISSED。
 
 development.stop_fallback.wait_mode 默认 bounded，可选 wait_for_result；后者仅用于 Codex，仍有核验的宿主上限，不提供虚假的无限值。Stop 安装定义 600 秒，等待预留 10 秒；旧连接仍需重连，未知配置按 18 秒回退。report_render_start/report_render_done 新增于既有复核计时回执，无新增调用。
@@ -365,6 +367,8 @@ Codex 编辑 Hook 通知给出 `check_ref`。父会话在开发期间调用 `dee
 宿主具备并行子 Agent 能力时，父会话显式传 `host_parallel=true`。回落标准模式时，Worker 按 `claim.submission_contract` 取证与提交。标准提交带 `observations` 和 `business_reviews`，省略深度模式专用的 `task_result`。误传时返回字段级错误，Worker 移除该字段后沿原批次和请求 ID 重试。
 
 `deep_prepare.plan_task_schema` 由 `deep_plan.tasks` 使用的 `AuditTask` 模型生成。每项必填 `direction`、`question`、`acceptance`、整数 `priority`（1–5）和 `asset_ids` 数组；`paths` 与 `depends_on` 可选。分组和直接调用共享校验，格式错误返回 `field_errors`，保留当前轮次供修正后重试。
+
+Worker 将计划内缺少证据的事项填入 `task_result.gaps`，在 `business_reviews[].limitations` 记录结论适用边界。若回执有缺口，Planner 从 `deep_status.conclusions[].gap_items` 读取当前回执的缺口 ID，在 `deep_decide_task` 的 `gap_decisions` 中各传一次 `gap_id` 和 `scope`。依据同一任务的 `question` 和 `acceptance` 使用 `IN_SCOPE` 或 `OUT_OF_SCOPE`。文件回执明确列出的 `uncovered` 必须保留为 `IN_SCOPE`。范围外条目作为适用边界报告，补证任务引用仍待解决的 `IN_SCOPE` 条目。分类不完整时返回待分类 ID，原回执保留供重试。
 
 Worker 用 `business_reviews` 逐文件记录实际审阅覆盖，文件没有发现时也可交覆盖回执。发现文件缺少同次提交的覆盖回执时返回 `AUDIT_FINDING_WITHOUT_COVERAGE`，可用当前批次已取得的同文件证据补交。文件或行号未被引用证据覆盖时返回 `DEVELOPMENT_RISK_LOCATION_UNREAD`。`task_result` 记录任务结论，逐文件覆盖以通过验收的 `business_reviews` 汇总。
 

@@ -275,6 +275,7 @@ async function showAuditGraphs(scope){
   }
   if(!audit.tasks.length)auditPanel.append(text('p','本批没有已记录的审计任务。'));
   for(const gap of audit.gaps)auditPanel.append(text('p',gap));
+  if(audit.limitations?.length)detailBlock(auditPanel,'结论适用边界',audit.limitations.join('；'));
   body.replaceChildren(assetPanel,auditPanel,output);
  }catch(error){body.replaceChildren(text('p',error.message));}
 }

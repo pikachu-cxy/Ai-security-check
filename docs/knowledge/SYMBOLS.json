@@ -143,7 +143,7 @@
     },
     {
       "path": "src/security_runtime/audit_graph_view.py",
-      "sha256": "60efc178b819d5cf3a5fb219cf2e77a2a9cafcf00bdb09d9b7e9a5e28399c15d",
+      "sha256": "8dac5dd1ce38fca9ac441645c0bf5872aad81af59d11d98127ae1ec1dfc3269b",
       "purpose": "Read-only projections of the saved, version-bound local audit graphs.",
       "symbols": [
         {
@@ -152,15 +152,15 @@
         },
         {
           "name": "report_lines",
-          "line": 71
+          "line": 75
         },
         {
           "name": "dashboard_view",
-          "line": 111
+          "line": 118
         },
         {
           "name": "evidence_view",
-          "line": 161
+          "line": 168
         }
       ]
     },
@@ -2103,7 +2103,7 @@
     },
     {
       "path": "src/security_runtime/dashboard_presentation.py",
-      "sha256": "3fa1340c3336d45b32a96f4ae55e167962deb0e8880690a775d7caf70f4e0040",
+      "sha256": "d93d797e937dfc4d9aff0553429c66c71317f85ed61756d0c71262f5098ab0f8",
       "purpose": "Chinese dashboard projections; never alter findings, decisions or evidence.",
       "symbols": [
         {
@@ -2124,7 +2124,7 @@
         },
         {
           "name": "present",
-          "line": 69
+          "line": 73
         }
       ]
     },
@@ -2338,7 +2338,7 @@
     },
     {
       "path": "src/security_runtime/deep_audit.py",
-      "sha256": "693f5f5ab54d3d9dbb181e0a3ad2a361cefb35b984c6c2936196cbfd6734796e",
+      "sha256": "7844e06f88a12b154c892639062902aa576e7fafde1f3c4a52337a587b27f32a",
       "purpose": "Planner handoff, shared board and task leases for bounded, read-only business audits.",
       "symbols": [
         {
@@ -2354,104 +2354,112 @@
           "line": 48
         },
         {
-          "name": "current",
-          "line": 57
+          "name": "GapDecision",
+          "line": 58
         },
         {
-          "name": "authenticate",
+          "name": "gap_items",
           "line": 64
         },
         {
-          "name": "status",
+          "name": "current",
           "line": 73
         },
         {
+          "name": "authenticate",
+          "line": 80
+        },
+        {
+          "name": "status",
+          "line": 89
+        },
+        {
           "name": "_board_view",
-          "line": 86
+          "line": 103
         },
         {
           "name": "_planner_view",
-          "line": 92
+          "line": 109
         },
         {
           "name": "_unresolved",
-          "line": 107
+          "line": 127
         },
         {
           "name": "prepare",
-          "line": 117
+          "line": 136
         },
         {
           "name": "fallback",
-          "line": 171
+          "line": 190
         },
         {
           "name": "_initial_view",
-          "line": 183
+          "line": 202
         },
         {
           "name": "manage",
-          "line": 200
+          "line": 219
         },
         {
           "name": "_plan",
-          "line": 255
+          "line": 274
         },
         {
           "name": "_claim",
-          "line": 298
+          "line": 317
         },
         {
           "name": "_task",
-          "line": 328
+          "line": 347
         },
         {
           "name": "process",
-          "line": 339
+          "line": 358
         },
         {
           "name": "_board",
-          "line": 392
+          "line": 413
         },
         {
           "name": "decide",
-          "line": 433
+          "line": 454
         },
         {
           "name": "_read",
-          "line": 458
+          "line": 493
         },
         {
           "name": "_receipt",
-          "line": 492
+          "line": 527
         },
         {
           "name": "_submit",
-          "line": 498
+          "line": 533
         },
         {
           "name": "_proof_refs",
-          "line": 545
+          "line": 580
         },
         {
           "name": "_finish_view",
-          "line": 551
+          "line": 586
         },
         {
           "name": "finish",
-          "line": 558
+          "line": 593
         },
         {
           "name": "validate_finish",
-          "line": 624
+          "line": 662
         },
         {
           "name": "seal_finish",
-          "line": 632
+          "line": 670
         },
         {
           "name": "revalidate",
-          "line": 664
+          "line": 702
         }
       ]
     },
@@ -4903,7 +4911,7 @@
     },
     {
       "path": "src/security_runtime/global_mcp.py",
-      "sha256": "802cb1282209c03d5111071a8c41de56000b7e06ad4df20336000094cccdc877",
+      "sha256": "f7a022d55fa2a0939dd05cfc3ed64e2fde32d16740669957dae1a109cd5160ca",
       "purpose": "Thin user-level MCP router; security logic remains workspace-bound.",
       "symbols": [
         {
@@ -4912,107 +4920,107 @@
         },
         {
           "name": "global_runtime_info",
-          "line": 76
+          "line": 77
         },
         {
           "name": "GlobalWorkspaces",
-          "line": 96
-        },
-        {
-          "name": "GlobalWorkspaces.__init__",
           "line": 97
         },
         {
+          "name": "GlobalWorkspaces.__init__",
+          "line": 98
+        },
+        {
           "name": "GlobalWorkspaces._child",
-          "line": 134
+          "line": 135
         },
         {
           "name": "GlobalWorkspaces.root",
-          "line": 139
+          "line": 140
         },
         {
           "name": "GlobalWorkspaces.admit",
-          "line": 143
+          "line": 144
         },
         {
           "name": "GlobalWorkspaces.validate_layers",
-          "line": 163
+          "line": 164
         },
         {
           "name": "GlobalWorkspaces.bind_session",
-          "line": 169
+          "line": 170
         },
         {
           "name": "GlobalWorkspaces.binding_diagnostics",
-          "line": 182
+          "line": 183
         },
         {
           "name": "GlobalWorkspaces.bootstrap",
-          "line": 192
+          "line": 193
         },
         {
           "name": "GlobalWorkspaces.retry_product_epoch",
-          "line": 227
+          "line": 228
         },
         {
           "name": "GlobalWorkspaces._start_epoch_initialization",
-          "line": 259
+          "line": 260
         },
         {
           "name": "GlobalWorkspaces._remember_ready",
-          "line": 293
+          "line": 294
         },
         {
           "name": "GlobalWorkspaces._snapshot_readiness",
-          "line": 299
+          "line": 300
         },
         {
           "name": "GlobalWorkspaces._restore_existing",
-          "line": 340
+          "line": 341
         },
         {
           "name": "GlobalWorkspaces._initialize_into",
-          "line": 359
+          "line": 360
         },
         {
           "name": "GlobalWorkspaces._initialization_failure",
-          "line": 371
+          "line": 372
         },
         {
           "name": "GlobalWorkspaces._initialize",
-          "line": 379
+          "line": 380
         },
         {
           "name": "GlobalWorkspaces.wait_for_bootstrap",
-          "line": 425
+          "line": 426
         },
         {
           "name": "GlobalWorkspaces.close",
-          "line": 444
+          "line": 445
         },
         {
           "name": "_NoProjectSeed",
-          "line": 457
+          "line": 458
         },
         {
           "name": "_NoProjectSeed.load",
-          "line": 459
+          "line": 460
         },
         {
           "name": "_advisory",
-          "line": 463
+          "line": 464
         },
         {
           "name": "_task_request_rejected",
-          "line": 497
+          "line": 498
         },
         {
           "name": "_scan_request_rejected",
-          "line": 531
+          "line": 532
         },
         {
           "name": "create_global_server",
-          "line": 549
+          "line": 550
         }
       ]
     },
@@ -7381,7 +7389,7 @@
     },
     {
       "path": "src/security_runtime/mcp_tools/development_check.py",
-      "sha256": "d966619eddf403386d55a289338fc959ea181e29f8d11c37d7a023da48d64144",
+      "sha256": "bfeafc40f5bc47b80feb5b86b837e035f14323184ec143c7d2ba09f1567841d8",
       "purpose": "Lightweight observed-edit checks; strict task audits remain a separate API.",
       "symbols": [
         {

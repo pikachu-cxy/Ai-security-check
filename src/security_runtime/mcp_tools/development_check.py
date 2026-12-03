@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from ..development_risks import Observation, ScannerReview, BusinessReview, ScanId
 from ..development_views import EvidenceWindow
 from ..performance_trace import timed_review
-from ..deep_audit import AuditTask, BoardEntry, TaskResult
+from ..deep_audit import AuditTask, BoardEntry, GapDecision, TaskResult
 
 
 TOOLS = frozenset({'manage_development_audit', 'process_development_audit', 'get_development_config', 'begin_development_check', 'record_development_changes',
@@ -44,6 +44,7 @@ def register(server, registry, *, application):
                                  task_id: Annotated[str, Field(max_length=20)] | None = None,
                                  receipt_id: Annotated[str, Field(max_length=128)] | None = None,
                                  decision: Literal['ACCEPTED','NEEDS_EVIDENCE','INCONCLUSIVE'] | None = None,
+                                 gap_decisions: Annotated[list[GapDecision], Field(max_length=8)] | None = None,
                                  host_parallel: bool = False) -> dict:
         """Manage a read-only business audit during development. Standard mode uses stream_prepare and stream_started with the actual host child ID. In deep mode, deep_prepare returns the asset graph, first source package and canonical plan_task_schema. For deep_plan, each tasks item requires direction, question, acceptance, integer priority (1–5), and asset_ids (a list of SOURCE_REGION IDs or FILE IDs with unknown changed lines). Use optional paths for authorized evidence files and depends_on for existing task IDs. If rejected, correct field_errors and retry the same round once. Then use separate deep_started registrations, deep_status, deep_decide_task and deep_finish. deep_authorize_paths grants new related paths to one task. Only the parent session may plan, decide and finish; deep_decide_task records ACCEPTED/NEEDS_EVIDENCE/INCONCLUSIVE for one current receipt and only ACCEPTED unlocks dependent tasks. Pass each child its own capability for direct process_development_audit calls. Only the host starts models. Legacy unprefixed actions retain their handoff contract."""
         if action.startswith('deep_'):
@@ -51,7 +52,8 @@ def register(server, registry, *, application):
             return manage(risks(check_ref, workspace_path, session_ref), action.removeprefix('deep_'),
                           tasks=tasks or [], agent_ref=agent_ref, reason=reason,
                           related_paths=related_paths or [], host_parallel=host_parallel,
-                          task_id=task_id, receipt_id=receipt_id, decision=decision)
+                          task_id=task_id, receipt_id=receipt_id, decision=decision,
+                          gap_decisions=gap_decisions or [])
         if action.startswith('stream_'):
             from ..audit_stream_service import manage
             return manage(risks(check_ref, workspace_path, session_ref), action.removeprefix('stream_'),

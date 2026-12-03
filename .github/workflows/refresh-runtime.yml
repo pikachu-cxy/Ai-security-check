@@ -78,7 +78,7 @@ jobs:
               MARK_LATEST=false
               ;;
             refs/heads/feature/runtime-mvp:v0.3.16)
-              OLD_TAG=c81a1f85f44f4da61852b9c46762695b098385c2
+              OLD_TAG=e1bc7c97761f2329e963415e2a1c1e556bbf7266
               RELEASE_ID=449616723
               MARK_LATEST=true
               ;;

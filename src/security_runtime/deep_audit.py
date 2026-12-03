@@ -49,9 +49,25 @@ class TaskResult(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     conclusion: str = Field(min_length=1, max_length=600)
     evidence_refs: list[str] = Field(min_length=1, max_length=20)
-    gaps: list[str] = Field(default_factory=list, max_length=8)
+    gaps: list[str] = Field(default_factory=list, max_length=8,
+                            description='Evidence missing for a planned item. Put scope limits in business_reviews.limitations.')
     hypotheses: list[str] = Field(default_factory=list, max_length=8)
     resolves: list[str] = Field(default_factory=list, max_length=8)
+
+
+class GapDecision(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    gap_id: str = Field(min_length=1, max_length=32)
+    scope: Literal['IN_SCOPE', 'OUT_OF_SCOPE']
+
+
+def gap_items(task):
+    scopes = task.get('gap_scopes', {})
+    items = []
+    for i, reason in enumerate(task.get('result', {}).get('gaps', [])):
+        gap_id = f"{task['id']}:{i}"
+        items.append(dict(id=gap_id, task_id=task['id'], reason=reason, scope=scopes.get(gap_id, 'PENDING')))
+    return items
 
 
 def current(check):
@@ -74,6 +90,7 @@ def status(job):
     return dict(audit_round=job['round_id'], dirty_seq=job['dirty_seq'],
                 stage=job['stage'], wave=job['wave'], worker_limit=job['worker_limit'],
                 worker_count=len(job['workers']), stop_reason=job.get('stop_reason'),
+                limitations=job.get('limitations', []),
                 windows_left=MAX_WINDOWS - job['windows_used'],
                 audit_timing=job.get('timing', {}),
                 tasks=[dict(id=t['id'], direction=t['direction'], state=t['state'], wave=t['wave'],
@@ -91,26 +108,28 @@ def _board_view(job, after_seq=0):
 
 def _planner_view(job):
     return dict(status(job), board=_board_view(job),
-                conclusions=[dict(task_id=t['id'], acceptance=t.get('acceptance', ''),
+                conclusions=[dict(task_id=t['id'], receipt_id=t.get('request_id'), question=t['question'],
+                                  acceptance=t.get('acceptance', ''),
                                   state=t['state'],
                                   planner_decision=t.get('planner_decision', 'PENDING'),
                                   conclusion=t['result']['conclusion'],
                                   evidence_refs=t['result']['evidence_refs'],
-                                  gaps=t['result']['gaps'])
+                                  gaps=t['result']['gaps'], gap_items=gap_items(t))
                              for t in job['tasks'] if t.get('result')],
                 unresolved=_unresolved(job),
                 planner_instruction='已发布的观察和已提交任务的结论可立即读取，不必等整波任务完成。'
                 '用 deep_decide_task 对当前回执判定 ACCEPTED、NEEDS_EVIDENCE 或 INCONCLUSIVE；'
-                '只有 ACCEPTED 解锁依赖任务。需要补证时提交引用原缺口且不依赖原任务的第二轮任务。')
+                '按任务的 question 和 acceptance 逐条提交 gap_decisions（gap_id、scope），'
+                'scope 为 IN_SCOPE 或 OUT_OF_SCOPE。文件明确漏审的事项必须为 IN_SCOPE。'
+                '只有 ACCEPTED 解锁依赖任务。补证任务引用已标为 IN_SCOPE 的原缺口且不依赖原任务。')
 
 
 def _unresolved(job):
     resolved = {gap for t in job['tasks']
                 if t['state'] == 'VERIFIED' and t.get('planner_decision') == 'ACCEPTED'
                 for gap in t['result']['resolves']}
-    return [dict(id=f"{t['id']}:{i}", task_id=t['id'], reason=gap)
-            for t in job['tasks'] if t.get('result')
-            for i, gap in enumerate(t['result']['gaps']) if f"{t['id']}:{i}" not in resolved]
+    return [gap for task in job['tasks'] for gap in gap_items(task)
+            if gap['id'] not in resolved and gap['scope'] != 'OUT_OF_SCOPE']
 
 
 @timed('deep_audit.prepare')
@@ -198,7 +217,7 @@ def _initial_view(job):
 
 
 def manage(risks, action, *, tasks=(), agent_ref=None, reason=None, related_paths=(), host_parallel=False,
-           task_id=None, receipt_id=None, decision=None):
+           task_id=None, receipt_id=None, decision=None, gap_decisions=()):
     if action == 'prepare':
         return prepare(risks, related_paths, host_parallel)
     if action == 'status':
@@ -207,7 +226,7 @@ def manage(risks, action, *, tasks=(), agent_ref=None, reason=None, related_path
     if action == 'finish':
         return finish(risks, reason)
     if action == 'decide_task':
-        return decide(risks, task_id, receipt_id, decision, reason)
+        return decide(risks, task_id, receipt_id, decision, reason, gap_decisions)
     token = None
     with risks.checks.transaction() as db:
         row = risks.checks._get(db, risks.ref)
@@ -259,7 +278,7 @@ def _plan(job, values):
     assets = {node['id']: node for node in job['asset_graph']['nodes']
               if node['kind'] == 'SOURCE_REGION'
               or (node['kind'] == 'FILE' and node.get('locator') == audit_assets.CHANGED_LINES_UNKNOWN)}
-    unresolved = {gap['id'] for gap in _unresolved(job)}
+    unresolved = {gap['id'] for gap in _unresolved(job) if gap['scope'] == 'IN_SCOPE'}
     allowed = set(job['paths']) | set(job['related'])
     known = {t['id'] for t in job['tasks']}
     signatures = set()
@@ -368,6 +387,8 @@ def process(risks, action, *, audit_token, agent_ref, batch_id=None, request_id=
                     '每个实际审阅的本轮文件提交一条 business_reviews，'
                     '含 file_path、rationale、同文件 evidence_refs 和 coverage；部分覆盖时列出 uncovered。'
                     '即使未发现问题也提交文件回执。每条 observations 的文件必须有同次提交的文件回执；'
+                    '只有本任务 question 或 acceptance 要求、但缺少证据的事项才填 task_result.gaps。'
+                    '计划外场景和结论适用边界放 business_reviews.limitations。'
                     'task_result 记录总体结论。未提交前可用 board 发布有证据的观察；'
                     'board 只共享摘要和引用索引，其他任务仍需自行取证。提交后可用 claim 领下一项。'
                     '没有任务时向父会话报告空闲，等待续接。')
@@ -430,7 +451,7 @@ def _board(risks, token, agent_ref, batch_id, request_id, entries, after_seq):
                 dirty_seq=job['dirty_seq'], scanner_run=False)
 
 
-def decide(risks, task_id, receipt_id, decision, reason):
+def decide(risks, task_id, receipt_id, decision, reason, gap_decisions=()):
     """Planner-only acceptance of one current task receipt."""
     require(decision in DECISIONS, 'DEEP_AUDIT_DECISION_INVALID')
     require(isinstance(reason, str) and 0 < len(reason.strip()) <= 300,
@@ -446,8 +467,22 @@ def decide(risks, task_id, receipt_id, decision, reason):
         require(receipt_id == task.get('request_id'), 'DEEP_AUDIT_RECEIPT_UNKNOWN')
         receipt = row['audit_stream']['receipts'].get(receipt_id)
         require(receipt and receipt['batch_id'] == task.get('batch_id'), 'DEEP_AUDIT_RECEIPT_UNKNOWN')
+        gaps = gap_items(task)
+        dispositions = [GapDecision.model_validate(value) for value in gap_decisions]
+        scopes = {item.gap_id: item.scope for item in dispositions}
+        required_ids = [gap['id'] for gap in gaps]
+        uncovered = {detail for review in receipt['payload']['business_reviews']
+                     for detail in review.get('uncovered', [])}
+        protected_ids = [gap['id'] for gap in gaps if gap['reason'] in uncovered]
+        if (set(scopes) != set(required_ids) or len(scopes) != len(dispositions)
+                or any(scopes.get(gap_id) != 'IN_SCOPE' for gap_id in protected_ids)):
+            return dict(status='INPUT_INVALID', reason_code='DEEP_AUDIT_GAP_DECISIONS_INVALID',
+                        field_errors=[dict(field='gap_decisions', code='CLASSIFY_CURRENT_GAPS')],
+                        recoverable=True, review_saved=False, scanner_run=False,
+                        required_gap_ids=required_ids, file_coverage_gap_ids=protected_ids,
+                        message='逐项分类 required_gap_ids。file_coverage_gap_ids 必须为 IN_SCOPE。')
         task.update(planner_decision=decision, planner_reason=safe(reason).strip(),
-                    decided_at=time.time())
+                    gap_scopes=scopes, decided_at=time.time())
         task.setdefault('timing', {})['decided_at'] = task['decided_at']
         risks.checks._put(db, risks.ref, row)
     return dict(status(job), task=dict(id=task['id'], state=task['state'],
@@ -563,7 +598,7 @@ def finish(risks, reason):
     if job['stage'] in {'COMPLETE', 'PARTIAL'}:
         return _finish_view(job)
     require(isinstance(reason, str) and 0 < len(reason.strip()) <= 500, 'DEEP_AUDIT_REASON_REQUIRED')
-    values, reviews, proof, gaps = {}, {}, set(), []
+    values, reviews, proof, gaps, limitations = {}, {}, set(), [], []
     ledger = risks.load()
     for task in job['tasks']:
         if task['state'] != 'VERIFIED':
@@ -581,8 +616,10 @@ def finish(risks, reason):
             gaps.append(f"{task['id']} {task['direction']} 的证据已失效")
             continue
         proof.update(refs)
+        limitations.extend(gap['reason'] for gap in gap_items(task) if gap['scope'] == 'OUT_OF_SCOPE')
         for item in payload['business_reviews']:
             name = item['file_path']
+            limitations.extend(item.get('limitations', []))
             previous = reviews.get(name)
             if previous:
                 item = dict(item, evidence_refs=list(dict.fromkeys([
@@ -611,14 +648,15 @@ def finish(risks, reason):
     commit = dict(deep=True, batch_id='deep-' + secrets.token_hex(12), round_id=job['round_id'],
                   snapshot=stream._digest(job), evidence_refs=sorted(proof), valid_paths=sorted(reviews),
                   stop_reason=safe(reason), gaps=list(dict.fromkeys(gaps))[:40],
-                  finish_started_at=finish_started_at)
+                  limitations=list(dict.fromkeys(limitations))[:12], finish_started_at=finish_started_at)
     risks._submit([v for v in list(values.values())[:50] if v['file_path'] in reviews],
         job['dirty_seq'], business_reviews=list(reviews.values()), return_risks=False,
         scan_id=None, audit_id=None, stream_commit=commit)
     # Successful publication sealed this snapshot even if another edit now
     # makes it historical. Return that round's cleanup handoff.
     return _finish_view(dict(job, stage='PARTIAL' if commit['gaps'] else 'COMPLETE',
-                             stop_reason=commit['stop_reason'], timing=commit['sealed_timing']))
+                             stop_reason=commit['stop_reason'], limitations=commit['limitations'],
+                             timing=commit['sealed_timing']))
 
 
 def validate_finish(risks, row, check, commit):
@@ -654,7 +692,7 @@ def seal_finish(check, commit, business_reviews):
             stream.cancel(check, task['batch_id'])
     job.update(stage='PARTIAL' if commit['gaps'] else 'COMPLETE',
                stop_reason=commit['stop_reason'], gaps=commit['gaps'],
-               reviewed_paths=commit['valid_paths'], published_evidence=commit['evidence_refs'],
+               limitations=commit['limitations'], reviewed_paths=commit['valid_paths'], published_evidence=commit['evidence_refs'],
                publication_id=identifier)
     timing = job.setdefault('timing', {})
     timing.update(finish_started_at=commit['finish_started_at'], sealed_at=time.time())

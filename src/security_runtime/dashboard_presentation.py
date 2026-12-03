@@ -42,11 +42,14 @@ def section(report, label):
 def _render(payload):
     row = json.loads(payload)
     report = row.get('report_text') or ''
-    category = RULE_CATEGORIES.get(row.get('rule_id'), ALIASES.get(row.get('category'), row.get('category')))
+    raw_category = row.get('category', '')
+    category = 'business-logic' if normalized(raw_category) == 'businesslogic' else ALIASES.get(raw_category, raw_category)
+    category = RULE_CATEGORIES.get(row.get('rule_id'), category)
     template = TEMPLATES.get(category, FALLBACK)
+    preserve_details = category == 'business-logic' and row.get('host_reviewed')
     heading = re.match(r'^\*\*([^*]+)\*\*', report)
     title = heading[1] if heading and chinese(heading[1]) else row.get('title', '')
-    result = dict(title_zh=title if chinese(title) else template[0])
+    result = dict(title_zh=title if chinese(title) or (preserve_details and title.strip()) else template[0])
     sources = {}
     fields = [('technical_explanation_zh','问题','description',1), ('plain_impact_zh','可能影响','impact',2), ('advice_zh','建议修复','advice',3), ('unknowns_zh','尚未确认','unknowns',None)]
     for key,label,raw,index in fields:
@@ -56,7 +59,8 @@ def _render(payload):
             candidate,source = row.get(raw,''),'SAVED_CONTENT'
         duplicate = key == 'plain_impact_zh' and normalized(candidate) in {
             normalized(result.get('technical_explanation_zh','')), normalized(row.get('description','')), normalized(section(report,'问题'))}
-        if not chinese(candidate) or duplicate or candidate in {'具体影响尚未确认。', '未记录'}:
+        if (not (chinese(candidate) or (preserve_details and candidate.strip()))
+                or duplicate or candidate in {'具体影响尚未确认。', '未记录'}):
             candidate = template[index] if index is not None else '实际可达性、外部防护和当前源码状态尚需结合原始记录确认。'
             source = 'CATEGORY_TEMPLATE' if category in TEMPLATES else 'CONSERVATIVE_FALLBACK'
         result[key] = candidate
@@ -77,5 +81,7 @@ def present(row):
             if content.get(name):
                 display[target] = content[name]
     keys = ('title','description','impact','advice','unknowns','report_text','category','rule_id')
-    payload = json.dumps({k:redact(str(display.get(k) or ''))[:20000 if k=='report_text' else 4000] for k in keys}, sort_keys=True)
+    fields = {k:redact(str(display.get(k) or ''))[:20000 if k=='report_text' else 4000] for k in keys}
+    fields['host_reviewed'] = row.get('confidence') == 'HOST_REVIEWED'
+    payload = json.dumps(fields, sort_keys=True)
     return dict(row, presentation=json.loads(json.dumps(_render(payload), ensure_ascii=False)))

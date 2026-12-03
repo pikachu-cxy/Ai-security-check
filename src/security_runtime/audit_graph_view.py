@@ -23,6 +23,7 @@ GAPS = {
 
 
 def graphs(check):
+    from .deep_audit import gap_items
     from .incremental_audit import progress
 
     stream = check.get('audit_stream') or {}
@@ -32,18 +33,21 @@ def graphs(check):
         nodes = []
         for task in job['tasks']:
             result = task.get('result', {})
+            gaps = gap_items(task)
             nodes.append(dict(id=task['id'], kind='TASK', title=task['direction'],
                 question=task['question'], acceptance=task.get('acceptance', ''), state=task['state'],
                 planner_decision=task.get('planner_decision', 'PENDING'), wave=task['wave'],
                 timing=task.get('timing', {}),
                 asset_ids=task['asset_ids'], depends_on=task['depends_on'],
                 conclusion=result.get('conclusion'), hypotheses=result.get('hypotheses', []),
-                evidence_refs=result.get('evidence_refs', []), gaps=result.get('gaps', [])))
+                evidence_refs=result.get('evidence_refs', []),
+                gaps=[gap['reason'] for gap in gaps if gap['scope'] != 'OUT_OF_SCOPE']))
         return dict(round_id=round_id, dirty_seq=check['dirty_seq'], asset_graph=job['asset_graph'],
                     board=(job.get('board') or {}).get('entries', []),
                     audit_graph=dict(tasks=nodes, status=job['stage'], stop_reason=job.get('stop_reason'),
                                      audit_timing=job.get('timing', {}),
-                                     gaps=job.get('gaps', []), reviewed_paths=job.get('reviewed_paths', [])))
+                                     gaps=job.get('gaps', []), reviewed_paths=job.get('reviewed_paths', []),
+                                     limitations=job.get('limitations', [])))
     assets, links, gaps, tasks = {}, [], [], []
     result = progress(check)
     for batch in stream.get('batches', {}).values():
@@ -76,10 +80,12 @@ def report_lines(check):
     assets = data['asset_graph']
     job = check.get('deep_audit') or {}
     active = job.get('dirty_seq') == check['dirty_seq']
+    limitations = audit.get('limitations', [])
+    scope = ['结论适用边界包括' + '；'.join(limitations) + '。'] if limitations else []
     if active and audit['status'] == 'COMPLETE':
         if not job['paths'] and job.get('static_only_paths'):
             return ['本轮没有需要业务审计回执的文件。']
-        return ['深度业务审计本轮计划范围已完成。']
+        return ['深度业务审计本轮计划范围已完成。', *scope]
 
     lines = []
     fallback = check.get('audit_mode_fallback') or {}
@@ -101,6 +107,7 @@ def report_lines(check):
             t['title'] for t in audit['tasks'] if t.get('planner_decision') != 'ACCEPTED']
         if pending:
             lines.append('未审或待补证范围包括' + '；'.join(pending[:12]) + '。')
+        lines.extend(scope)
     reasons = Counter(g['reason'] for g in assets['gaps'])
     if reasons:
         lines.append('局部资产提取的覆盖限制包括' +

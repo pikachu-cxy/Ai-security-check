@@ -27,6 +27,19 @@ def test_saved_chinese_report_preferred_and_revision_invalidation():
     assert present(row)['presentation']['source_revision']!=value['source_revision']
 
 
+@pytest.mark.parametrize('category', ['business-logic', 'Business logic', 'business_logic'])
+def test_business_review_keeps_saved_details_without_chinese_report(category):
+    row = dict(category=category, confidence='HOST_REVIEWED', title='Ledger version remains unchanged',
+               description='The validator compares against the initial version.',
+               impact='A stale snapshot may be accepted.', advice='Track the latest version.')
+    value = present(row)['presentation']
+    assert value['title_zh'] == row['title']
+    assert value['technical_explanation_zh'] == row['description']
+    assert value['plain_impact_zh'] == row['impact']
+    assert value['advice_zh'] == row['advice']
+    assert present(dict(category=category))['presentation']['title_zh'] == '业务逻辑风险'
+
+
 def test_exports_preserve_identifiers_originals_and_chinese():
     row=present(dict(id='risk',title='Raw title',category='dependency',severity='高',description='Raw advisory',impact='Raw advisory',advice='Update package',session_name='修复登录',file_path='app.py',line_start=2))
     result=dict(status='AVAILABLE',partial=False,risks=[row])

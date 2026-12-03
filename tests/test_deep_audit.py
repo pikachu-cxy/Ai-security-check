@@ -205,6 +205,12 @@ def test_concurrent_claim_reads_and_idempotent_receipts(prepared):
     assert first[4] == second[4]
     assert {first[3]['status'], second[3]['status']} == {'VERIFIED'}
     gap = deep_audit.manage(risks, 'status')['unresolved'][0]
+    for request in (first, second):
+        task_id = request[2]['id']
+        decisions = [dict(gap_id=gap['id'], scope='IN_SCOPE')] if task_id == gap['task_id'] else []
+        deep_audit.manage(risks, 'decide_task', task_id=task_id,
+                          receipt_id='receipt-' + task_id, decision='ACCEPTED',
+                          reason='结论与证据一致', gap_decisions=decisions)
     deep_audit.manage(risks, 'plan', tasks=[dict(base, direction='补证', question='状态边界在哪里？',
                                                  resolves=[gap['id']])])
     followup = process(risks, 'claim', **workers[0])['task']
@@ -213,10 +219,6 @@ def test_concurrent_claim_reads_and_idempotent_receipts(prepared):
     ref = read(risks, path, workers[0], batch)
     process(risks, 'submit', **workers[0], batch_id=batch, request_id='second-wave',
             **payload(path, ref, resolves=[gap['id']]))
-    for worker, request in ((workers[0], first), (workers[1], second)):
-        deep_audit.manage(risks, 'decide_task', task_id=request[2]['id'],
-                          receipt_id='receipt-' + request[2]['id'], decision='ACCEPTED',
-                          reason='结论与证据一致')
     deep_audit.manage(risks, 'decide_task', task_id=followup['id'], receipt_id='second-wave',
                       decision='ACCEPTED', reason='补证已覆盖原缺口')
     result = deep_audit.manage(risks, 'finish', reason='计划内任务及补证已接受')
@@ -324,7 +326,8 @@ def test_followup_task_is_claimable_before_the_original_is_accepted(sample):
     a, b = workers
     task, _, _ = submit(risks, a, path, 'needs-0001', gaps=['缺少状态边界证据'])
     deep_audit.manage(risks, 'decide_task', task_id=task['id'], receipt_id='needs-0001',
-                      decision='NEEDS_EVIDENCE', reason='状态边界未取证')
+                      decision='NEEDS_EVIDENCE', reason='状态边界未取证',
+                      gap_decisions=[dict(gap_id=task['id'] + ':0', scope='IN_SCOPE')])
     gap = deep_audit.manage(risks, 'status')['unresolved'][0]
     with pytest.raises(ValueError, match='FOLLOWUP_DEPENDENCY_INVALID'):
         deep_audit.manage(risks, 'plan', tasks=[dict(
@@ -333,6 +336,50 @@ def test_followup_task_is_claimable_before_the_original_is_accepted(sample):
     deep_audit.manage(risks, 'plan', tasks=[dict(
         base, direction='补证', question='状态边界在哪里？', resolves=[gap['id']])])
     assert process(risks, 'claim', **b)['task']['id'] == 'w2-t1'
+
+
+@pytest.mark.parametrize('scope,stage', [('OUT_OF_SCOPE', 'COMPLETE'), ('IN_SCOPE', 'PARTIAL')])
+def test_planner_classifies_worker_gap_before_finish(sample, scope, stage):
+    question = '审阅并发退款去重' if scope == 'IN_SCOPE' else '审阅顺序执行时的退款去重'
+    _, _, _, risks, path, _, workers = setup(sample, lambda base: [
+        dict(base, direction='退款幂等', question=question)])
+    task, _, _ = submit(risks, workers[0], path, 'scope-review', gaps=['未验证并发退款'])
+    gap = deep_audit.manage(risks, 'status')['conclusions'][0]['gap_items'][0]
+    assert gap['scope'] == 'PENDING'
+    args = dict(task_id=task['id'], receipt_id='scope-review', decision='ACCEPTED', reason='已对照本轮计划')
+    rejected = deep_audit.manage(risks, 'decide_task', **args)
+    assert rejected['required_gap_ids'] == [gap['id']]
+    assert deep_audit.manage(risks, 'status')['tasks'][0]['planner_decision'] == 'PENDING'
+    decided = deep_audit.manage(risks, 'decide_task', **args,
+                               gap_decisions=[dict(gap_id=gap['id'], scope=scope)])
+    assert decided['task']['planner_decision'] == 'ACCEPTED'
+    assert deep_audit.manage(risks, 'finish', reason='本轮结束')['stage'] == stage
+    check = risks.current_check()
+    audit = graphs(check)['audit_graph']
+    if scope == 'OUT_OF_SCOPE':
+        assert audit['gaps'] == [] and audit['tasks'][0]['gaps'] == []
+        assert audit['limitations'] == ['未验证并发退款']
+        assert '结论适用边界包括未验证并发退款' in '\n'.join(report_lines(check))
+    else:
+        assert audit['gaps'] == ['未验证并发退款']
+        assert audit['limitations'] == []
+
+
+def test_planner_cannot_move_uncovered_file_to_scope_limit(sample):
+    _, _, _, risks, path, _, workers = setup(sample, lambda base: [
+        dict(base, direction='退款幂等', question='审阅退款去重是否有效')])
+
+    def partial(ref):
+        return dict(business_reviews=[dict(file_path=path, rationale='已阅读入口', evidence_refs=[ref],
+                                           coverage='PARTIAL', uncovered=['未审阅写入路径'])])
+
+    task, _, _ = submit(risks, workers[0], path, 'partial-file', build=partial)
+    gap_id = task['id'] + ':0'
+    rejected = deep_audit.manage(risks, 'decide_task', task_id=task['id'], receipt_id='partial-file',
+                                 decision='ACCEPTED', reason='核对范围',
+                                 gap_decisions=[dict(gap_id=gap_id, scope='OUT_OF_SCOPE')])
+    assert rejected['file_coverage_gap_ids'] == [gap_id]
+    assert deep_audit.manage(risks, 'status')['tasks'][0]['planner_decision'] == 'PENDING'
 
 
 def test_timeout_reclaims_and_changed_source_rejects_late_task(prepared):
