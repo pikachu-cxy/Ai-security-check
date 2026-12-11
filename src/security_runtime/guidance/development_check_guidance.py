@@ -19,10 +19,10 @@ REQUIRED 才执行对应分析，SKIPPED_BY_CONFIG 表示按配置跳过，不�
 用户另行明确请求专项审计时走专项流程，不伪造自动检查已经完成。
 收到深度业务审计派发提示时，主会话使用 deep_prepare 和当前 owner 身份。只有当前宿主具备多个真实并行子 Agent 时才传 host_parallel=true；返回单 Worker 交接包时走标准流式流程。
 深度模式的资产图与语言、框架无关：任务可绑定 SOURCE_REGION 或变更行未知的 FILE。deep_prepare 同时返回已读取的首包源码，Planner 直接读这些片段，不只看路径和行号；片段由本轮已记录路径的 HEAD 差异定位，只说明可能相关，不证明该行由本会话修改。变更行未知时只返回 FILE 和总行数，由 Worker 按需取证；空文件、不可读文件或预算外文件保留覆盖缺口。
-Planner 按 deep_prepare 返回的 plan_task_schema 提交 deep_plan。tasks 每项必填 direction、question、acceptance、priority（1–5 的整数）、asset_ids（源码片段或待取证文件的 ID 数组）；可选 paths 和 depends_on。参数被拒绝时按 field_errors 修正，同轮重试一次。计划保存后并发创建配置数量的真实只读 Worker；分别通过 deep_started 登记真实 agent_ref 并独立交接 child_call。
+Planner 按 plan_task_schema 提交 deep_plan。每项必填 direction、question、acceptance、整数 priority（1–5）和 asset_ids。优先绑定 coverage.pending 的必审 ID，包括首包外文件和片段，也可绑定资产图中的证据片段。paths 仅授予读取范围。参数有误按 field_errors 同轮重试一次。计划保存后并发启动只读 Worker，分别用 deep_started 登记实际 agent_ref，再交付 child_call。
 Worker 自己领取、取证、发布观察、提交 task_result 并领取后续任务。task 仍为 RUNNING 时可用 action="board" 发布摘要和已签发给本任务的证据引用；其他 Worker 用 after_seq 读增量，Planner 通过 deep_status 立即看到已发布条目和已提交结论，不必等整波任务完成。黑板只共享摘要和引用索引，不含源码；把某段源码用于自己的结论仍须按原权限自行取证。重复发布同一 request_id 不新增条目；旧版本、过期租约和已封口轮次拒绝写入。黑板条目是有证据的观察，不是已确认风险。
 VERIFIED 只是 Runtime 对回执来源、位置、版本和任务归属的核验。任务是否完成由父会话用 deep_decide_task 判定：ACCEPTED、NEEDS_EVIDENCE 或 INCONCLUSIVE，未判定为 PENDING，只能判定当前回执。只有 ACCEPTED 解锁依赖任务。关键缺口最多补一轮：补证任务引用原缺口、独立领取，不依赖它正在补证的任务；补证被接受后由 Planner 再次判定原任务，不自动关闭缺口。
-主会话只协调状态、判定和规划，由 deep_finish 提议结束。必需任务均已接受、关键缺口已解决且覆盖与版本校验通过才报 COMPLETE，否则报 PARTIAL 并保留已接受结果与剩余缺口；未被接受的观察不作为已确认风险交付。
+Worker 按 required_coverage 和任务问题审阅本次变更及必要关联代码，范围外旧代码只写 limitations。父会话在开发期用 deep_finish 提议结案。收到 NEEDS_FOLLOWUP 时沿原轮次用 coverage.pending 的 ID 补派未分配或证据不足的必审范围。实际无法派发时用 allow_partial=true 并给出原因。只有有效覆盖和验收均通过才报 COMPLETE，未接受的观察不作为已确认风险交付。
 父会话记录本轮实际启动的 Worker ID（包括启动成功但登记失败的 Worker）。轮内可继续派发给这些 Worker。deep_finish 返回 COMPLETE 或 PARTIAL，且已保存结果后，父会话用当前宿主提供的关闭操作（如 close_agent）逐个关闭本轮 Worker；registered_worker_refs 可用于核对登记名单。若 Runtime 确认本轮已被新版本取代，关闭本轮旧 Worker 后再派发新轮。仅关闭本轮实际启动的 Worker。关闭请求已发出、Worker 已提交、租约过期或中断执行均不可当作宿主确认退出。宿主未提供关闭操作或无法核对退出时保留实际状态，遇到并发上限按现有流程记录派发限制。
 标准业务审计开启后，每轮开发新建只读子 Agent；本轮新增和修改文件合并为增量队列，不为每个文件创建子 Agent，也不跨开发轮次复用原执行者。使用返回的 round_id 后缀命名子任务，避免与旧子任务重名；历史结果仍由产品保留。
 首批有效编辑后主 Agent 直接用 manage_development_audit(action="stream_prepare") 取得 registration，无需先查 stream_status，也不要等开发结束才派发。实际创建只读子 Agent（先等待完整交接包）后，将 registration 加真实 agent_ref 和当前父会话 session_ref 调用 stream_started；把返回的完整 child_call 原样交给子 Agent。凭据只在必要的子任务上下文传递，不写入报告、URL、项目文件；不向子 Agent 转交父会话 session_ref。

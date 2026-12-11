@@ -108,7 +108,7 @@
     },
     {
       "path": "src/security_runtime/audit_assets.py",
-      "sha256": "657e9f8734448490789ab25651f30aded67ffddd18819df0cdc14f861fd82ab1",
+      "sha256": "5a6bccd57c206e4db7a97e754fd9130a5c28299ec00347e6c48b57e69231cd8f",
       "purpose": "Bounded, evidence-backed source-region assets for a development audit.",
       "symbols": [
         {
@@ -124,20 +124,24 @@
           "line": 45
         },
         {
-          "name": "plan",
+          "name": "_required_regions",
           "line": 71
         },
         {
+          "name": "plan",
+          "line": 83
+        },
+        {
           "name": "project",
-          "line": 144
+          "line": 169
         },
         {
           "name": "first_package",
-          "line": 180
+          "line": 205
         },
         {
           "name": "bound",
-          "line": 194
+          "line": 219
         }
       ]
     },
@@ -482,7 +486,7 @@
     },
     {
       "path": "src/security_runtime/business_audit.py",
-      "sha256": "852b4c2dd57262a550a9f11f4b8afdf0ee0ce8120f2a299304660952afb60dfa",
+      "sha256": "303e524e26a32c35c83855f3cec6c66d3ae98b7223b42aaa71e5ae5f373f7f31",
       "purpose": "Host-scheduled, version-bound read-only audit handoffs during development.",
       "symbols": [
         {
@@ -503,15 +507,15 @@
         },
         {
           "name": "revalidate",
-          "line": 94
+          "line": 95
         },
         {
           "name": "operate",
-          "line": 116
+          "line": 117
         },
         {
           "name": "offer",
-          "line": 184
+          "line": 185
         }
       ]
     },
@@ -2338,7 +2342,7 @@
     },
     {
       "path": "src/security_runtime/deep_audit.py",
-      "sha256": "7844e06f88a12b154c892639062902aa576e7fafde1f3c4a52337a587b27f32a",
+      "sha256": "51a7308d59d209ba168d3d4fac9a815829e05f8a6f415dadfcaded5aa0c9710b",
       "purpose": "Planner handoff, shared board and task leases for bounded, read-only business audits.",
       "symbols": [
         {
@@ -2375,91 +2379,126 @@
         },
         {
           "name": "_board_view",
-          "line": 103
+          "line": 106
         },
         {
           "name": "_planner_view",
-          "line": 109
+          "line": 112
         },
         {
           "name": "_unresolved",
-          "line": 127
+          "line": 131
         },
         {
           "name": "prepare",
-          "line": 136
+          "line": 140
         },
         {
           "name": "fallback",
-          "line": 190
+          "line": 196
         },
         {
           "name": "_initial_view",
-          "line": 202
+          "line": 208
         },
         {
           "name": "manage",
-          "line": 219
+          "line": 227
         },
         {
           "name": "_plan",
-          "line": 274
+          "line": 282
         },
         {
           "name": "_claim",
-          "line": 317
+          "line": 332
         },
         {
           "name": "_task",
-          "line": 347
+          "line": 362
         },
         {
           "name": "process",
-          "line": 358
+          "line": 373
         },
         {
           "name": "_board",
-          "line": 413
+          "line": 432
         },
         {
           "name": "decide",
-          "line": 454
+          "line": 473
         },
         {
           "name": "_read",
-          "line": 493
+          "line": 512
         },
         {
           "name": "_receipt",
-          "line": 527
+          "line": 546
         },
         {
           "name": "_submit",
-          "line": 533
+          "line": 552
         },
         {
           "name": "_proof_refs",
-          "line": 580
+          "line": 610
         },
         {
           "name": "_finish_view",
-          "line": 586
+          "line": 616
         },
         {
           "name": "finish",
-          "line": 593
+          "line": 623
         },
         {
           "name": "validate_finish",
-          "line": 662
+          "line": 717
         },
         {
           "name": "seal_finish",
-          "line": 670
+          "line": 725
         },
         {
           "name": "revalidate",
-          "line": 702
+          "line": 758
+        }
+      ]
+    },
+    {
+      "path": "src/security_runtime/deep_coverage.py",
+      "sha256": "d288290a737a04a614d537cfddef08cc073b7263ecc9c239d1de882cbe423803",
+      "purpose": "Required coverage independent of the Planner's bounded evidence preview.",
+      "symbols": [
+        {
+          "name": "targets",
+          "line": 5
+        },
+        {
+          "name": "public",
+          "line": 9
+        },
+        {
+          "name": "_matches_region",
+          "line": 13
+        },
+        {
+          "name": "pending",
+          "line": 24
+        },
+        {
+          "name": "bind",
+          "line": 34
+        },
+        {
+          "name": "covers",
+          "line": 53
+        },
+        {
+          "name": "reason",
+          "line": 70
         }
       ]
     },
@@ -5213,7 +5252,7 @@
     },
     {
       "path": "src/security_runtime/guidance/development_check_guidance.py",
-      "sha256": "1f2fd2891b513d7d0e36d12db0803b742b5c00eb6fea7dd40612dcd234892a2e",
+      "sha256": "eb947abd5e015ce033295af0475a350d21b66dd22d07c92c08a6ba227b95fb29",
       "purpose": "Default observed-edit workflow; strict task audits keep their original method.",
       "symbols": []
     },
@@ -7389,7 +7428,7 @@
     },
     {
       "path": "src/security_runtime/mcp_tools/development_check.py",
-      "sha256": "bfeafc40f5bc47b80feb5b86b837e035f14323184ec143c7d2ba09f1567841d8",
+      "sha256": "afebf046c7b0152f596d609b8b0afbdad062e35a1e0d8605790d5754810fe813",
       "purpose": "Lightweight observed-edit checks; strict task audits remain a separate API.",
       "symbols": [
         {

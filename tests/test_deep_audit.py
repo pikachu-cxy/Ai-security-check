@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import shutil
 import sqlite3
+import subprocess
 from threading import Barrier
 from time import monotonic
 
@@ -108,11 +109,112 @@ def test_deep_finish_uses_business_whitelist(sample, extra, stage):
     deep_audit.manage(risks, 'decide_task', task_id=task['id'],
                       receipt_id='scope-review', decision='ACCEPTED', reason='文件证据完整')
     finished = deep_audit.manage(risks, 'finish', reason='审阅范围验收')
+    if stage == 'PARTIAL':
+        assert finished['status'] == 'NEEDS_FOLLOWUP'
+        finished = deep_audit.manage(risks, 'finish', reason='宿主暂时无法补派', allow_partial=True)
     check = risks.current_check()
     assert finished['stage'] == stage
     assert extra in check['observed_paths']
     assert (extra in review_progress(check, risks.load())['pending_business_paths']) == (stage == 'PARTIAL')
     assert (extra in deep_audit.stream.progress(check)['pending_paths']) == (stage == 'PARTIAL')
+
+
+@pytest.mark.parametrize('has_budget,second_assigned', [(True, False), (False, False), (True, True)])
+def test_followup_covers_twelve_files_and_disjoint_changes(sample, has_budget, second_assigned):
+    root, service, _, _ = sample
+    paths = [f'module_{index:02d}.py' for index in range(12)]
+    git_repo(root)
+    for path in paths:
+        (root / path).write_text(python_source(), encoding='utf-8')
+    subprocess.run(['git', '-C', str(root), 'add', '--', *paths], check=True)
+    subprocess.run(['git', '-C', str(root), 'commit', '-qm', 'base'], check=True)
+    for path in paths:
+        source = python_source('second change' if path == paths[0] else '')
+        (root / path).write_text(source.replace('STEP_8 = 8', 'STEP_8 = 80'), encoding='utf-8')
+    ref = service.begin(root, 'scope-regression')['check_ref']
+    service.record(root, ref, paths)
+    risks = DevelopmentRisks(service, root, ref)
+    first = deep_audit.manage(risks, 'prepare', host_parallel=True)
+    pending = first['coverage']['pending']
+    assert len(pending) == 13
+    assert len({node['file_path'] for node in first['asset_graph']['nodes']}) == 8
+    initial = [item for item in pending if item['file_path'] in paths[:5] and item['line_start'] < CHANGED]
+    server_targets = initial[:2]
+    if second_assigned:
+        server_targets += [target for target in pending if target['line_start'] == CHANGED]
+
+    def plan(title, items):
+        return dict(direction=title, question='复核变更对现有规则的影响', acceptance='覆盖分配的变更行',
+                    priority=5, asset_ids=[item['id'] for item in items])
+
+    def review(worker, request_id, *, skip_second=False):
+        claim = process(risks, 'claim', **worker)
+        task = claim['task']
+        targets = [target for target in claim['required_coverage']
+                   if not skip_second or target['line_start'] != CHANGED]
+        evidence = process(risks, 'read', **worker, batch_id=task['batch_id'], windows=[
+            dict(file_path=t['file_path'], start_line=t['line_start'], end_line=t['line_end']) for t in targets])
+        assert not evidence['errors']
+        refs = {item['file_path']: item['evidence_ref'] for item in evidence['evidence']}
+        result = process(risks, 'submit', **worker, batch_id=task['batch_id'], request_id=request_id,
+                         task_result=dict(conclusion='分配的变更已审', evidence_refs=list(refs.values())),
+                         business_reviews=[dict(file_path=path, rationale='已审分配的变更', coverage='COMPLETE',
+                                                evidence_refs=[ref], limitations=['范围外旧代码未审'])
+                                           for path, ref in refs.items()])
+        assert result['status'] == 'VERIFIED'
+        deep_audit.manage(risks, 'decide_task', task_id=task['id'], receipt_id=request_id,
+                          decision='ACCEPTED', reason='已审本任务分配范围')
+
+    deep_audit.manage(risks, 'plan', tasks=[plan('服务端', server_targets), plan('展示', initial[2:])])
+    args = deep_audit.manage(risks, 'started', agent_ref='worker')['child_call']['arguments']
+    worker = {key: args[key] for key in ('audit_token', 'agent_ref')}
+    review(worker, 'initial-server', skip_second=True)
+    review(worker, 'initial-ui')
+    if not has_budget:
+        with risks.checks.transaction() as db:
+            check = risks.checks._get(db, ref)
+            check['deep_audit']['windows_used'] = deep_audit.MAX_WINDOWS
+            risks.checks._put(db, ref, check)
+    finished = deep_audit.manage(risks, 'finish', reason='检查是否仍有未审范围')
+    missing = finished['coverage']['pending']
+    second_state = 'UNREVIEWED' if second_assigned else 'UNASSIGNED'
+    assert [(m['file_path'], m['line_start'], m['state']) for m in missing] == [
+        (paths[0], CHANGED, second_state), *((path, 9, 'UNASSIGNED') for path in paths[5:])]
+    if not has_budget:
+        assert finished['stage'] == 'PARTIAL'
+        assert f'{paths[0]}:{CHANGED}-{CHANGED} 变更片段未覆盖' in risks.current_check()['deep_audit']['gaps']
+        assert '范围外旧代码未审' not in risks.current_check()['deep_audit']['gaps']
+        return
+
+    assert finished['status'] == 'NEEDS_FOLLOWUP' and finished['next_action'] == 'deep_plan'
+    assert deep_audit.current(risks.current_check())['stage'] == 'WORKING'
+    deep_audit.manage(risks, 'plan', tasks=[plan('补充分离区域和文件', missing[:4]), plan('补充首包外文件', missing[4:])])
+    review(worker, 'followup-server')
+    review(worker, 'followup-ui')
+    with risks.checks.transaction() as db:
+        check = risks.checks._get(db, ref)
+        check['deep_audit']['windows_used'] = deep_audit.MAX_WINDOWS
+        risks.checks._put(db, ref, check)
+    finished = deep_audit.manage(risks, 'finish', reason='必审片段已补审')
+    assert finished['stage'] == 'COMPLETE'
+    assert finished['coverage']['pending_count'] == 0
+    assert set(valid_reviews(risks.current_check())) == set(paths)
+    assert '范围外旧代码未审' in finished['limitations']
+
+
+def test_required_associated_window_cannot_be_claimed_complete_without_evidence(sample):
+    path = 'refund.py'
+    _, _, _, risks, _, _, workers = setup(sample, lambda base: [dict(
+        base, direction='归属', question='核对入口及关联防护',
+        evidence_windows=[dict(file_path=path, start_line=2, end_line=2)])])
+    task, _, _ = submit(risks, workers[0], path, 'scope-review')
+    deep_audit.manage(risks, 'decide_task', task_id=task['id'], receipt_id='scope-review',
+                      decision='ACCEPTED', reason='已核对变更证据')
+    missing = deep_audit.manage(risks, 'finish', reason='检查关联证据')['coverage']['pending']
+    assert len(missing) == 1 and missing[0]['context'] and missing[0]['state'] == 'UNREVIEWED'
+    finished = deep_audit.manage(risks, 'finish', reason='宿主无法补派', allow_partial=True)
+    assert finished['stage'] == 'PARTIAL'
+    assert risks.current_check()['deep_audit']['gaps'] == ['refund.py:2-2 必要关联证据未覆盖']
 
 
 def test_dependency_only_round_finishes_without_workers(sample):

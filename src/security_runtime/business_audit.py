@@ -72,7 +72,8 @@ def continuation(check):
         return dict(contract='deep-business-audit-v1', **state,
             next_action=dict(tool='manage_development_audit', arguments=dict(
                 workspace_path=check['workspace'], check_ref=check['check_ref'], action='deep_status')),
-            instructions='沿原深度审计读取状态。尚有关键证据缺口时调用 deep_finish 说明停止原因并继续原报告交付。'
+            instructions='沿原深度审计读取状态。已到收尾且不能继续原审计时，用 deep_finish 的 '
+                         'allow_partial=true 说明实际停止原因，再继续原报告交付。'
                          '保持已经保存的证据和发现，不在 Stop 新派发任务或循环查状态。')
     if not state['pending_paths']:
         return None

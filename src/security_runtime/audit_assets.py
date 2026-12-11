@@ -68,9 +68,22 @@ def _windows(lines, total):
     return windows
 
 
-def plan(root, paths, related=()):
+def _required_regions(path, changed, sha256):
+    ranges = []
+    for line in sorted(changed):
+        if ranges and line == ranges[-1][1] + 1 and line - ranges[-1][0] < WINDOW_LINES:
+            ranges[-1][1] = line
+        else:
+            ranges.append([line, line])
+    return [dict(id=_identifier('REQUIRED', path, start, end), file_path=path,
+                 line_start=start, line_end=end, sha256=sha256)
+            for start, end in ranges or [(None, None)]]
+
+
+def plan(root, paths, related=(), *, required=None):
     """Use only explicitly observed or owner-authorized paths."""
     observed = list(dict.fromkeys(paths))
+    observed_paths = set(observed)
     names = list(dict.fromkeys([*observed, *related]))
     try:
         git = GitService(root)
@@ -80,17 +93,29 @@ def plan(root, paths, related=()):
         git = None
     reader = WorkspaceReader(root)
     gaps, candidates = [], []
-    for name in names[:MAX_PATHS]:
+    for index, name in enumerate(names if required is not None else names[:MAX_PATHS]):
+        in_first_package = index < MAX_PATHS
+        must_review = required is not None and name in observed_paths
+        if not in_first_package and not must_review:
+            continue
         try:
             raw, source = reader.read(name, maximum=250_000)
         except (ValueError, OSError):
             gaps.append(dict(file_path=name, reason='SOURCE_UNREADABLE'))
+            if must_review:
+                required.extend(_required_regions(name, (), None))
             continue
         total = len(source.splitlines())
+        sha256 = hashlib.sha256(raw).hexdigest()
+        changed = _changed_lines(git, name) if total else set()
+        if must_review:
+            required.extend(_required_regions(name, {min(line, total) for line in changed}, sha256 if total else None))
         if not total:
             gaps.append(dict(file_path=name, reason='EMPTY_FILE'))
             continue
-        changed = {line for line in _changed_lines(git, name) if line <= total}
+        if not in_first_package:
+            continue
+        changed = {line for line in changed if line <= total}
         if changed:
             windows = _windows(changed, total)
             locator = GIT_HEAD_DIFF
@@ -99,7 +124,7 @@ def plan(root, paths, related=()):
             windows = []
             locator = CHANGED_LINES_UNKNOWN
             gaps.append(dict(file_path=name, reason=CHANGED_LINES_UNKNOWN))
-        candidates.append(dict(file_path=name, sha256=hashlib.sha256(raw).hexdigest(),
+        candidates.append(dict(file_path=name, sha256=sha256,
                                locator=locator, windows=windows, line_count=total))
     # Spread the window budget over distinct files first, then deepen one file.
     chosen, depth = [], 0

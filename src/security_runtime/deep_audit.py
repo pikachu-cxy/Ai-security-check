@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import audit_assets, incremental_audit as stream
+from . import audit_assets, deep_coverage, incremental_audit as stream
 from .development_risks import BusinessReview, Observation, require, safe
 from .development_views import EvidenceWindow, read_contexts
 from .dependency_inputs import is_static_only_dependency_input
@@ -87,11 +87,14 @@ def authenticate(check, token, agent_ref):
 
 
 def status(job):
+    pending = deep_coverage.pending(job)
     return dict(audit_round=job['round_id'], dirty_seq=job['dirty_seq'],
                 stage=job['stage'], wave=job['wave'], worker_limit=job['worker_limit'],
                 worker_count=len(job['workers']), stop_reason=job.get('stop_reason'),
                 limitations=job.get('limitations', []),
                 windows_left=MAX_WINDOWS - job['windows_used'],
+                coverage=dict(pending=pending[:MAX_WINDOWS], pending_count=len(pending),
+                              waves_left=max(0, 2 - job['wave'])),
                 audit_timing=job.get('timing', {}),
                 tasks=[dict(id=t['id'], direction=t['direction'], state=t['state'], wave=t['wave'],
                             acceptance=t.get('acceptance', ''),
@@ -121,7 +124,8 @@ def _planner_view(job):
                 '用 deep_decide_task 对当前回执判定 ACCEPTED、NEEDS_EVIDENCE 或 INCONCLUSIVE；'
                 '按任务的 question 和 acceptance 逐条提交 gap_decisions（gap_id、scope），'
                 'scope 为 IN_SCOPE 或 OUT_OF_SCOPE。文件明确漏审的事项必须为 IN_SCOPE。'
-                '只有 ACCEPTED 解锁依赖任务。补证任务引用已标为 IN_SCOPE 的原缺口且不依赖原任务。')
+                '只有 ACCEPTED 解锁依赖任务。用 coverage.pending 查未派发或未覆盖的必审区域。'
+                '有剩余预算时用这些 ID 作为 asset_ids 补派；也可补证 IN_SCOPE 缺口且不依赖原任务。')
 
 
 def _unresolved(job):
@@ -153,7 +157,8 @@ def prepare(risks, related_paths, host_parallel):
     if paths and (check['owner'].get('host') != 'codex' or not host_parallel):
         return fallback(risks, check, related_paths, 'HOST_PARALLEL_UNAVAILABLE')
     related = sorted({relative_path(path) for path in related_paths} - set(paths))
-    windows, nodes, edges, gaps = audit_assets.plan(risks.root, paths, related) if paths else ([], [], [], [])
+    required = []
+    windows, nodes, edges, gaps = audit_assets.plan(risks.root, paths, related, required=required) if paths else ([], [], [], [])
     context = read_contexts(risks, [EvidenceWindow(**w, related=w['file_path'] in related)
                                     for w in windows])
     graph = audit_assets.project(nodes, edges, gaps, context['evidence'])
@@ -162,7 +167,7 @@ def prepare(risks, related_paths, host_parallel):
     # Reserve half of the remaining budget for readable source excerpts so the
     # first package never degrades into bare paths and line numbers.
     audit_assets.bound(graph, max(2000, budget // 2))
-    if paths and not graph['nodes']:
+    if paths and not graph['nodes'] and not any(target['sha256'] for target in required):
         return fallback(risks, check, related, 'NO_EVIDENCE_BACKED_ASSETS')
     package = audit_assets.first_package(context['evidence'], budget - json_bytes(graph))
     with risks.checks.transaction() as db:
@@ -175,6 +180,7 @@ def prepare(risks, related_paths, host_parallel):
         round_id = stream.progress(row)['round_id']
         job = dict(dirty_seq=row['dirty_seq'], round_id=round_id, wave=0, stage='PLANNING',
                    asset_graph=graph, first_package=package, paths=paths, static_only_paths=sorted(static_only),
+                   coverage_targets=required,
                    related=related, tasks=[],
                    workers={}, board=dict(seq=0, entries=[], requests={}),
                    worker_limit=policy['development']['business_audit_workers'],
@@ -205,26 +211,28 @@ def _initial_view(job):
                 changed_paths=job['paths'][:50], execution_mode='deep',
                 static_only_paths=job.get('static_only_paths', [])[:50],
                 plan_task_schema=AuditTask.model_json_schema(),
-                planner_instruction='按业务问题规划最多 4 个只读任务，绑定 SOURCE_REGION 或定位未知的 FILE 资产 ID，'
+                planner_instruction='按业务问题规划最多 4 个只读任务，绑定 coverage.pending 中的必审 ID，'
+                '或 SOURCE_REGION、定位未知的 FILE 资产 ID。先让每个必审文件及变更片段都有任务。'
                 'deep_plan 的 tasks 每项严格使用 plan_task_schema 中的字段；'
                 'asset_ids 是资产 ID 数组，priority 是 1–5 的整数。参数被拒绝时保留本轮并修正后重试一次。'
                 'FILE 只有文件定位和总行数，由 Worker 决定读取范围；首包没有源码时仍可按文件规划。'
                 f"提交 deep_plan 后，先并发启动 {job['worker_limit']} 个真实只读子 Agent，"
                 '用 deep_started 分别登记实际 ID，再分别交付各自 child_call。'
                 '子 Agent 自己领取、取证、发布观察并提交；父会话用 deep_status 查看黑板与结论，'
-                '用 deep_decide_task 验收，无法派发时使用 deep_finish 结束并记录宿主限制。'
+                '用 deep_decide_task 验收。结案缺少必审覆盖时，按 deep_finish 返回的待办补派；'
+                '确实无法派发时用 allow_partial=true 结束并说明宿主限制。'
                 '保留本轮实际启动的子 Agent ID，供保存结果后逐个关闭。')
 
 
 def manage(risks, action, *, tasks=(), agent_ref=None, reason=None, related_paths=(), host_parallel=False,
-           task_id=None, receipt_id=None, decision=None, gap_decisions=()):
+           task_id=None, receipt_id=None, decision=None, gap_decisions=(), allow_partial=False):
     if action == 'prepare':
         return prepare(risks, related_paths, host_parallel)
     if action == 'status':
         job = current(risks.current_check())
         return _planner_view(job) if job else dict(stage='AUDIT_ROUND_CHANGED')
     if action == 'finish':
-        return finish(risks, reason)
+        return finish(risks, reason, allow_partial=allow_partial)
     if action == 'decide_task':
         return decide(risks, task_id, receipt_id, decision, reason, gap_decisions)
     token = None
@@ -278,6 +286,9 @@ def _plan(job, values):
     assets = {node['id']: node for node in job['asset_graph']['nodes']
               if node['kind'] == 'SOURCE_REGION'
               or (node['kind'] == 'FILE' and node.get('locator') == audit_assets.CHANGED_LINES_UNKNOWN)}
+    required = deep_coverage.targets(job)
+    assets.update(required)
+    pending = {target['id'] for target in deep_coverage.pending(job)}
     unresolved = {gap['id'] for gap in _unresolved(job) if gap['scope'] == 'IN_SCOPE'}
     allowed = set(job['paths']) | set(job['related'])
     known = {t['id'] for t in job['tasks']}
@@ -287,14 +298,16 @@ def _plan(job, values):
         task = AuditTask.model_validate(value).model_dump()
         identifier = f'w{wave}-t{index}'
         require(set(task['asset_ids']) <= assets.keys(), 'DEEP_AUDIT_ASSET_UNKNOWN')
-        paths = {assets[a]['file_path'] for a in task['asset_ids']} | {relative_path(p) for p in task['paths']}
+        explicit_paths = {relative_path(p) for p in task['paths']}
+        paths = {assets[a]['file_path'] for a in task['asset_ids']} | explicit_paths
         task['paths'] = sorted(paths)
         require(len(paths) <= 8 and paths <= allowed, 'DEEP_AUDIT_PATH_FORBIDDEN')
         require(set(task['depends_on']) <= known, 'DEEP_AUDIT_DEPENDENCY_INVALID')
         require(all(w['file_path'] in paths and w['start_line'] <= w['end_line']
                     for w in task['evidence_windows']), 'AUDIT_WINDOWS_INVALID')
-        require((wave == 1 and not task['resolves']) or
-                (task['resolves'] and set(task['resolves']) <= unresolved), 'DEEP_AUDIT_FOLLOWUP_INVALID')
+        coverage_ids = deep_coverage.bind(job, task, assets, required)
+        require((wave == 1 and not task['resolves']) or (wave == 2 and set(task['resolves']) <= unresolved
+                and (task['resolves'] or pending.intersection(coverage_ids))), 'DEEP_AUDIT_FOLLOWUP_INVALID')
         # A follow-up task must stay claimable while the task it supplements is
         # still undecided; otherwise the round deadlocks.
         require(not (set(task['depends_on']) & {gap.split(':')[0] for gap in task['resolves']}),
@@ -308,9 +321,11 @@ def _plan(job, values):
         signatures.add(signature)
         additions.append(dict(task, id=identifier, direction=direction, question=question,
                               acceptance=acceptance, state='QUEUED', wave=wave,
-                              planner_decision='PENDING'))
+                              planner_decision='PENDING', coverage_ids=coverage_ids))
         known.add(identifier)
     job.update(wave=wave, stage='WORKING')
+    if 'coverage_targets' in job:
+        job['coverage_targets'] = list(required.values())
     job['tasks'].extend(additions)
 
 
@@ -372,6 +387,8 @@ def process(risks, action, *, audit_token, agent_ref, batch_id=None, request_id=
             if task:
                 output['task'] = {k: v for k, v in task.items() if k != 'result'}
                 output['assets'] = [n for n in job['asset_graph']['nodes'] if n['id'] in task['asset_ids']]
+                required = deep_coverage.targets(job)
+                output['required_coverage'] = [deep_coverage.public(required[key]) for key in task.get('coverage_ids', [])]
                 output['lease_until'] = row['audit_stream']['batches'][task['batch_id']]['lease_until']
                 output['submission_contract'] = dict(
                     read_window_schema=EvidenceWindow.model_json_schema(),
@@ -384,11 +401,13 @@ def process(risks, action, *, audit_token, agent_ref, batch_id=None, request_id=
                     'submit 传同一 batch_id、稳定 request_id、business_reviews 和 task_result；'
                     '有发现时 observations 每项按 observation_schema 填写，无发现传空数组。'
                     '单窗可超过 80 行；遇到响应容量限制时缩短行段。无变更行定位的 FILE 提供总行数。'
-                    '每个实际审阅的本轮文件提交一条 business_reviews，'
-                    '含 file_path、rationale、同文件 evidence_refs 和 coverage；部分覆盖时列出 uncovered。'
+                    '按 required_coverage 读取已分配变更区及必要关联区；未知行号时自行定位相关逻辑。'
+                    '只按本任务的变更和验收所需的关联代码判断覆盖，不要求读完整文件。'
+                    '每个实际审阅的本轮文件提交一条 business_reviews，含 file_path、rationale、同文件 evidence_refs 和 coverage。'
+                    'COMPLETE 表示本任务分配给该文件的必审范围已审；实际漏审的必审区域填 PARTIAL 和 uncovered。'
                     '即使未发现问题也提交文件回执。每条 observations 的文件必须有同次提交的文件回执；'
                     '只有本任务 question 或 acceptance 要求、但缺少证据的事项才填 task_result.gaps。'
-                    '计划外场景和结论适用边界放 business_reviews.limitations。'
+                    '未读的范围外旧代码和其他结论边界只放 business_reviews.limitations。'
                     'task_result 记录总体结论。未提交前可用 board 发布有证据的观察；'
                     'board 只共享摘要和引用索引，其他任务仍需自行取证。提交后可用 claim 领下一项。'
                     '没有任务时向父会话报告空闲，等待续接。')
@@ -555,11 +574,13 @@ def _submit(risks, ledger, row, job, task, batch, token, request_id, observation
     checked_paths = {item['file_path'] for item in coverage}
     require(all(item['file_path'] in checked_paths for item in values), 'AUDIT_FINDING_WITHOUT_COVERAGE')
     proof_paths = set()
+    reviewed_evidence, task_evidence = {}, {}
     for item in [*values, *coverage, conclusion]:
         refs = item['evidence_refs']
         require(set(refs) <= issued, 'AUDIT_EVIDENCE_NOT_ISSUED')
         evidence = risks.evidence(ledger, refs)
         proof_paths.update(e['file_path'] for e in evidence)
+        task_evidence.update(zip(refs, evidence))
         require(all(e['dirty_seq'] == job['dirty_seq'] for e in evidence), 'AUDIT_ROUND_CHANGED')
         if 'file_path' in item:
             path = item['file_path']
@@ -567,11 +588,20 @@ def _submit(risks, ledger, row, job, task, batch, token, request_id, observation
                     ('line_start' not in item or
                      e['line_start'] <= item['line_start'] <= item['line_end'] <= e['line_end'])
                     for e in evidence), 'DEVELOPMENT_RISK_LOCATION_UNREAD')
+            if item.get('coverage') == 'COMPLETE':
+                reviewed_evidence[path] = evidence
+    required = deep_coverage.targets(job)
+    covered_ids = []
+    for key in task.get('coverage_ids', []):
+        target = required[key]
+        evidence = task_evidence.values() if target.get('context') else reviewed_evidence.get(target['file_path'], [])
+        if deep_coverage.covers(target, evidence):
+            covered_ids.append(key)
     receipt = stream.receive(row, batch['batch_id'], token, request_id, payload)
     receipt['status'] = 'VERIFIED'
     batch['status'] = 'COMPLETE'
     task.update(state='VERIFIED', request_id=request_id, result=payload['task_result'],
-                proof_paths=sorted(proof_paths), planner_decision='PENDING')
+                proof_paths=sorted(proof_paths), covered_ids=covered_ids, planner_decision='PENDING')
     task.setdefault('timing', {}).update(verified_at=time.time(),
                                         submit_ms=round((time.perf_counter() - started) * 1000, 3))
     return _receipt(receipt, task)
@@ -590,7 +620,7 @@ def _finish_view(job):
 
 
 @timed('deep_audit.finish')
-def finish(risks, reason):
+def finish(risks, reason, *, allow_partial=False):
     finish_started_at = time.time()
     check = risks.current_check()
     job = current(check)
@@ -599,6 +629,8 @@ def finish(risks, reason):
         return _finish_view(job)
     require(isinstance(reason, str) and 0 < len(reason.strip()) <= 500, 'DEEP_AUDIT_REASON_REQUIRED')
     values, reviews, proof, gaps, limitations = {}, {}, set(), [], []
+    covered = set()
+    evidence_current = True
     ledger = risks.load()
     for task in job['tasks']:
         if task['state'] != 'VERIFIED':
@@ -613,9 +645,11 @@ def finish(risks, reason):
             for ref in refs:
                 risks.evidence(ledger, [ref])
         except (OSError, ValueError):
+            evidence_current = False
             gaps.append(f"{task['id']} {task['direction']} 的证据已失效")
             continue
         proof.update(refs)
+        covered.update(task.get('covered_ids', []))
         limitations.extend(gap['reason'] for gap in gap_items(task) if gap['scope'] == 'OUT_OF_SCOPE')
         for item in payload['business_reviews']:
             name = item['file_path']
@@ -634,20 +668,40 @@ def finish(risks, reason):
                 gaps.append(f"{task['id']} 存在需要人工复核的发现分歧")
                 item = dict(item, decision='INCONCLUSIVE')
             values[key] = item
+    pending = deep_coverage.pending(job, covered)
+    if (pending and not allow_partial and evidence_current and job['wave'] == 1 and
+            all(t['state'] == 'VERIFIED' and t.get('planner_decision') != 'PENDING' for t in job['tasks']) and
+            job['windows_used'] < MAX_WINDOWS and time.time() < job['deadline']):
+        view = _planner_view(job)
+        view['coverage'].update(pending=pending[:MAX_WINDOWS], pending_count=len(pending))
+        return dict(view, status='NEEDS_FOLLOWUP', next_action='deep_plan',
+                    message='仍有必审文件或片段未覆盖。用 coverage.pending 的 ID 在同轮补派；'
+                            '确实无法继续时用 allow_partial=true 并说明原因。')
+    for target in pending:
+        path = target['file_path']
+        coverage_reason = deep_coverage.reason(target)
+        if path in reviews and not target.get('context'):
+            review = reviews[path]
+            review.update(coverage='PARTIAL', uncovered=list(dict.fromkeys([*review['uncovered'], coverage_reason]))[:20])
+        if path in reviews or target.get('context') or target['line_start'] is not None:
+            gaps.append(coverage_reason)
+    limitations.extend(f"{target['file_path']} 未定位到变更行，结论限实际审阅范围"
+                       for target in job.get('coverage_targets', []) if target['id'] in covered
+                       and target['line_start'] is None and not target.get('context'))
     gaps.extend(g['reason'] for g in _unresolved(job))
     omitted = set(job['paths']) - reviews.keys()
     gaps.extend(f'{name} 缺少当前版本的审计回执' for name in sorted(omitted)[:30])
     gaps.extend(f'{name} 审计覆盖不足' for name, item in reviews.items() if item['coverage'] != 'COMPLETE')
     if job['paths'] and not job['tasks']:
         gaps.append('未提交计划或宿主中断')
-    if time.time() >= job['deadline'] or job['windows_used'] >= MAX_WINDOWS:
+    if gaps and (time.time() >= job['deadline'] or job['windows_used'] >= MAX_WINDOWS):
         gaps.append('本次审计共享预算已用完')
     if len(values) > 50 or len(reviews) > 50:
         gaps.append('审计结果超出单次报告保存容量')
     reviews = dict(list(reviews.items())[:50])
     commit = dict(deep=True, batch_id='deep-' + secrets.token_hex(12), round_id=job['round_id'],
                   snapshot=stream._digest(job), evidence_refs=sorted(proof), valid_paths=sorted(reviews),
-                  stop_reason=safe(reason), gaps=list(dict.fromkeys(gaps))[:40],
+                  stop_reason=safe(reason), gaps=list(dict.fromkeys(gaps))[:40], closed_coverage_ids=sorted(covered),
                   limitations=list(dict.fromkeys(limitations))[:12], finish_started_at=finish_started_at)
     risks._submit([v for v in list(values.values())[:50] if v['file_path'] in reviews],
         job['dirty_seq'], business_reviews=list(reviews.values()), return_risks=False,
@@ -656,6 +710,7 @@ def finish(risks, reason):
     # makes it historical. Return that round's cleanup handoff.
     return _finish_view(dict(job, stage='PARTIAL' if commit['gaps'] else 'COMPLETE',
                              stop_reason=commit['stop_reason'], limitations=commit['limitations'],
+                             closed_coverage_ids=commit['closed_coverage_ids'],
                              timing=commit['sealed_timing']))
 
 
@@ -692,6 +747,7 @@ def seal_finish(check, commit, business_reviews):
             stream.cancel(check, task['batch_id'])
     job.update(stage='PARTIAL' if commit['gaps'] else 'COMPLETE',
                stop_reason=commit['stop_reason'], gaps=commit['gaps'],
+               closed_coverage_ids=commit['closed_coverage_ids'],
                limitations=commit['limitations'], reviewed_paths=commit['valid_paths'], published_evidence=commit['evidence_refs'],
                publication_id=identifier)
     timing = job.setdefault('timing', {})
@@ -717,5 +773,5 @@ def revalidate(risks, check, row):
         for path, accepted in list(stream_data['accepted_current'].items()):
             if accepted['request_id'] == publication_id:
                 stream_data['accepted_current'].pop(path)
-        job.update(stage='PARTIAL', evidence_stale=True, reviewed_paths=[],
+        job.update(stage='PARTIAL', evidence_stale=True, reviewed_paths=[], closed_coverage_ids=[],
                    gaps=[*job['gaps'], '本轮共享证据版本已变化，须按当前代码重新核验'])

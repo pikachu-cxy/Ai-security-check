@@ -155,6 +155,8 @@ OpenGrep macOS 载荷复用：`opengrep_payload.py` 在安装/显式准备时从
 - 普通零候选回复：`tasks/ownership.py::session_context` 与 `guidance/development_check_guidance.py`；不自行预告待返回报告。
 ## 局部业务审计入口
 
+- 深审必审目标、证据覆盖和补派预检见 `audit_assets.py`、`deep_coverage.py` 与 `deep_audit.py`，从 `mcp_tools/development_check.py` 暴露。回归见 `tests/test_deep_audit.py` 的 12 文件、分离变更区与关联证据用例。
+
 | 修改范围 | 源码入口 | 定向验证 |
 | --- | --- | --- |
 | 审计模式默认值与宿主分流 | `user_config.py`、`business_audit.py:offer` | `tests/test_user_config_stop.py`、`tests/test_host_development_parity.py` |

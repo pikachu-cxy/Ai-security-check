@@ -201,6 +201,8 @@ def test_deep_round_exposes_board_and_reserves_acceptance_for_the_parent(endpoin
             region, = prepared['asset_graph']['nodes']
             assert region['kind'] == 'FILE' and region['line_count'] == 2
             assert 'evidence_ref' not in region
+            target, = prepared['coverage']['pending']
+            assert (target['file_path'], target['line_start'], target['state']) == ('query.py', None, 'UNASSIGNED')
             from security_runtime.deep_audit import AuditTask
             assert prepared['plan_task_schema'] == AuditTask.model_json_schema()
             rejected = await client.call_tool('development_review', dict(operation='manage_development_audit',
@@ -225,6 +227,7 @@ def test_deep_round_exposes_board_and_reserves_acceptance_for_the_parent(endpoin
                          audit_token=first['child_call']['arguments']['audit_token'])
             claimed = decode(await call_child(client, child, 'claim'))
             assert claimed['task']['acceptance'] and claimed['task']['planner_decision'] == 'PENDING'
+            assert claimed['required_coverage'][0]['id'] == target['id']
             batch = claimed['task']['batch_id']
             read = decode(await call_child(client, child, 'read', batch_id=batch,
                 windows=[dict(file_path='query.py', start_line=1, end_line=2)]))
@@ -272,7 +275,8 @@ def test_deep_round_exposes_board_and_reserves_acceptance_for_the_parent(endpoin
             assert decided['task']['planner_decision'] == 'ACCEPTED'
             finished = await parent(client, root, ref, 'deep_finish', reason='计划内任务已接受')
             assert finished['stage'] == 'COMPLETE'
-            assert finished['limitations'] == ['未检查线上部署']
+            assert finished['coverage']['pending_count'] == 0
+            assert finished['limitations'] == ['未检查线上部署', 'query.py 未定位到变更行，结论限实际审阅范围']
             assessment = next(iter(risks.load()['risks'].values()))['assessments'][-1]
             assert assessment['report_content']['title'] == '查询调用约定待核对'
     asyncio.run(run())

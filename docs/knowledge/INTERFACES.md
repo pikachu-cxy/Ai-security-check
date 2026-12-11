@@ -366,20 +366,20 @@ Codex 编辑 Hook 通知给出 `check_ref`。父会话在开发期间调用 `dee
 
 宿主具备并行子 Agent 能力时，父会话显式传 `host_parallel=true`。回落标准模式时，Worker 按 `claim.submission_contract` 取证与提交。标准提交带 `observations` 和 `business_reviews`，省略深度模式专用的 `task_result`。误传时返回字段级错误，Worker 移除该字段后沿原批次和请求 ID 重试。
 
-`deep_prepare.plan_task_schema` 由 `deep_plan.tasks` 使用的 `AuditTask` 模型生成。每项必填 `direction`、`question`、`acceptance`、整数 `priority`（1–5）和 `asset_ids` 数组；`paths` 与 `depends_on` 可选。分组和直接调用共享校验，格式错误返回 `field_errors`，保留当前轮次供修正后重试。
+`deep_prepare.plan_task_schema` 由 `deep_plan.tasks` 使用的 `AuditTask` 模型生成。每项必填 `direction`、`question`、`acceptance`、整数 `priority`（1–5）和 `asset_ids` 数组；`paths` 与 `depends_on` 可选。`asset_ids` 可使用 `coverage.pending` 的必审目标 ID，或资产图中已有的可派发 ID。必审目标来自本轮路径及已定位的变更行，首包限制不删减必审目标。分组和直接调用共享校验，格式错误返回 `field_errors`，保留当前轮次供修正后重试。
 
 Worker 将计划内缺少证据的事项填入 `task_result.gaps`，在 `business_reviews[].limitations` 记录结论适用边界。若回执有缺口，Planner 从 `deep_status.conclusions[].gap_items` 读取当前回执的缺口 ID，在 `deep_decide_task` 的 `gap_decisions` 中各传一次 `gap_id` 和 `scope`。依据同一任务的 `question` 和 `acceptance` 使用 `IN_SCOPE` 或 `OUT_OF_SCOPE`。文件回执明确列出的 `uncovered` 必须保留为 `IN_SCOPE`。范围外条目作为适用边界报告，补证任务引用仍待解决的 `IN_SCOPE` 条目。分类不完整时返回待分类 ID，原回执保留供重试。
 
-Worker 用 `business_reviews` 逐文件记录实际审阅覆盖，文件没有发现时也可交覆盖回执。发现文件缺少同次提交的覆盖回执时返回 `AUDIT_FINDING_WITHOUT_COVERAGE`，可用当前批次已取得的同文件证据补交。文件或行号未被引用证据覆盖时返回 `DEVELOPMENT_RISK_LOCATION_UNREAD`。`task_result` 记录任务结论，逐文件覆盖以通过验收的 `business_reviews` 汇总。
+Worker 的领取结果包含 `required_coverage`，列明实际分配的变更及必要关联窗口。`business_reviews` 按本任务分配范围逐文件记录审阅结果，范围外旧代码留在 `limitations`。Runtime 仅以当前任务的同文件引用证据计入变更覆盖，以实际引用证据核对必要关联窗口。变更行未知时仍须有实际文件回执并保留适用范围。发现文件缺少同次提交的覆盖回执时返回 `AUDIT_FINDING_WITHOUT_COVERAGE`。发现位置未被证据覆盖时返回 `DEVELOPMENT_RISK_LOCATION_UNREAD`。
 
 标准和深度业务审计的 Worker 通过 `process_development_audit(action="read")` 自定每个证据窗的起止行，单窗可以超过 80 行。实际返回仍受文件范围、源码片段容量及批次响应预算约束。
 
-Planner 提交 `deep_plan(tasks=...)`，字段为 `direction/question/acceptance/priority/asset_ids/depends_on/paths/evidence_windows/resolves`。`acceptance` 是一句可核对的验收条件。依赖可引用已核验任务和本轮更早条目，但只有被 Planner 接受的依赖才解锁。相关范围必须已由父会话授权。第二轮任务必须明确引用首轮未解决缺口，且不得依赖它正在补证的任务。
+Planner 提交 `deep_plan(tasks=...)`，字段为 `direction/question/acceptance/priority/asset_ids/depends_on/paths/evidence_windows/resolves`。`acceptance` 是可核对的验收条件。`paths` 授予读取范围，`evidence_windows` 表达本任务要求的必要证据。依赖须经 Planner 接受才解锁。第二轮可以通过 `asset_ids` 补派未覆盖目标，或通过 `resolves` 引用仍未解决的任务缺口。补证不得依赖它正在补证的任务。
 
 `deep_started(agent_ref=...)` 返回每名真实子 Agent 独立的子任务凭据。子 Agent 沿原 `claim/read/heartbeat/submit/recover` 接口，领取结果中的 `task.batch_id` 绑定任务、宿主执行者和租约。读取权限按任务核对，由父会话 `deep_authorize_paths(task_id=..., related_paths=...)` 授权新增路径。提交包含原 `observations`、`business_reviews` 和 `task_result`。后者包含 `conclusion/evidence_refs/gaps/hypotheses/resolves`。Runtime 不回写初始资产图。任务回执 `VERIFIED` 只表示 Runtime 核验了来源、位置、摘要与任务归属，模型论证仍是业务审计判断。
 
 `process_development_audit(action=board)` 是运行中的共享黑板。带 `batch_id`、`request_id` 和 `board_entries`（`summary` + `evidence_refs`）时发布，任务必须仍为 `RUNNING`、租约有效、版本未变，且引用必须已签发给该任务；Runtime 补齐 `seq`、任务 ID、Worker、轮次和发布时间。只带 `after_seq` 时读取同轮增量。同一 `request_id` 重试不新增条目，内容不同则拒绝。黑板只共享脱敏摘要和引用索引，不含源码、Worker 凭据或跨任务读取权限；把该源码用于自己的结论仍须按原权限取证。条目是有证据的观察，不是已确认风险。
 
-`deep_status` 返回任务状态、黑板条目、已提交任务的结论和待补缺口，不必等整波任务完成。`deep_decide_task(task_id, receipt_id, decision, reason)` 仅父会话可调用，对当前版本的有效回执记录 `ACCEPTED`、`NEEDS_EVIDENCE` 或 `INCONCLUSIVE`，未判定为 `PENDING`；只有 `ACCEPTED` 解锁依赖任务。Planner 用 `deep_finish(reason=...)` 提议结束：必需任务均已接受、关键缺口已解决且覆盖与版本校验通过才报 `COMPLETE`，否则 `PARTIAL` 并保留已接受结果、未接受任务和剩余缺口。未被接受的观察不作为已确认风险交付。Stop 读取原交付时可收尾带缺口的深度任务，沿原扫描和报告链路。`deep_finish` 封存成功后返回 `registered_worker_refs` 和关闭指引。宿主同时保留实际启动但未登记成功的 Worker ID，调用其关闭操作并核对回执。报告保存与宿主退出是两个独立结果。
+`deep_status` 返回任务状态、黑板、回执结论和 `coverage.pending`，后者区分尚未分配的 `UNASSIGNED` 和已分配但未获得有效覆盖的 `UNREVIEWED`，返回条目最多 48 个并独立给出总数。父会话用 `deep_decide_task` 评定当前回执。首轮完成判定后，`deep_finish(reason=...)` 发现可补审缺口且仍有预算时返回 `NEEDS_FOLLOWUP` 和 `next_action=deep_plan`，原轮次保持运行。无法继续时可明确传 `allow_partial=true` 和停止原因。预算结束、证据失效或无法续接时仍以 `PARTIAL` 封存剩余缺口。只有有效覆盖和验收均通过才封存 `COMPLETE`。封存后返回 `registered_worker_refs` 及关闭指引，退出状态以宿主实际回执为准。
 
 `GET /api/audit-graphs?editor=…&workspace=…&check=…&seq=…` 在本机风险管理页读取签名检查记录和当前输入序号。可附 `evidence` 查看图中已引用证据，附匹配的 `asset` 定位节点行范围。代码经脱敏，摘要变化时只显示保存位置。该接口不提交复核或创建新证据。
