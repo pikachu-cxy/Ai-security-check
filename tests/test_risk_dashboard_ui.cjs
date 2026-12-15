@@ -79,6 +79,15 @@ test('history diagnostics expose the affected scope and distinguish indexing fro
 });
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+test('current check shows remaining evidence capacity',async()=>{
+ const graph={asset_graph:{nodes:[],edges:[]},audit_graph:{tasks:[],gaps:[]},
+   evidence_quota:{used:224,limit:256,ordinary_remaining:0}};
+ const {ctx,els}=await page({search:'?editor=codex&workspace=work&check=check1&seq=2',
+   get:url=>url.startsWith('/api/audit-graphs?')?graph:null});
+ vm.runInContext('auditGraphButton.onclick()',ctx);
+ await tick();
+ assert.equal(els.auditGraphBody.children[1].children[1].textContent,'本轮取证 224/256，普通可用 0 条，静态复核可用 32 条');
+});
 test('local audit tasks open their asset and request scoped evidence code',async()=>{
  const asset={id:'asset1',kind:'ENTRY',name:'refund',file_path:'Refund.java',line_start:104,evidence_ref:'ref1'};
  const task={id:'w1-t1',title:'归属',state:'VERIFIED',question:'退款是否检查归属？',asset_ids:['asset1'],

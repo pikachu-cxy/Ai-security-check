@@ -244,6 +244,12 @@ async function showAuditGraphs(scope){
   }
   const auditPanel=text('section');
   auditPanel.append(text('h3','审计图'));
+  const quota=data.evidence_quota;
+  if(quota){
+   const remaining=Math.max(0,quota.limit-quota.used);
+   const reserve=remaining>quota.ordinary_remaining?'，静态复核可用 '+remaining+' 条':'';
+   auditPanel.append(text('p','本轮取证 '+quota.used+'/'+quota.limit+'，普通可用 '+quota.ordinary_remaining+' 条'+reserve));
+  }
   const state={COMPLETE:'本轮计划范围已完成',PARTIAL:'部分完成',WORKING:'取证中',PLANNING:'规划中'};
   if(audit.stop_reason)auditPanel.append(text('p',(state[audit.status]||audit.status)+' · '+audit.stop_reason));
   const board=data.board||[];

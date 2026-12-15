@@ -1,6 +1,12 @@
 """Shared reporting instructions, not a receipt that the host reported a result."""
 
 
+QUOTA_HINT = (
+    '取证额度已达上限，停止重复请求受限窗口。仅提交证据齐全且已判断的独立项，互相依赖的结论一起提交。'
+    '缺证项留待复核，不提交空引用。无可提交项时说明缺口，分别报告待复核数量和业务覆盖缺口。'
+)
+
+
 EVIDENCE_RECOVERY = (
     '复核尚未保存，本批没有部分保存。先按 next_action 核对当前版本、候选或补读源码，'
     '使用实际 scan_id、告警 ID 和返回的 evidence_ref 重试同一项复核；'
@@ -12,7 +18,7 @@ EVIDENCE_RECOVERY = (
 
 INSTRUCTIONS = (
     '若配置要求复核，提交前使用原生 Stop 随包给出的实际 evidence_ref，缺失或不足证据集中用 read_development_risk_context(windows=[...]) 批量补读，复用已足够的证据；errors 项不得作成功证据。若提交返回可恢复错误：'
-    + EVIDENCE_RECOVERY +
+    + EVIDENCE_RECOVERY + '仅当出现 DEVELOPMENT_RISK_EVIDENCE_LIMIT 时，' + QUOTA_HINT +
     '报告前读取 get_development_risks 的当前风险及处置；若调用 submit_development_review，'
     '提交成功后必须从 offset=0 重新读取，优先传 return_risks=true。post_commit_read=true 即本批保存后重读的第一页，按本批 next_action 续读 next_offset；只有回执则按其 next_action 另读第一页。'
     '沿 next_offset 读取完全部相关分页，再组织最终回复；读取失败如实说明，不能声称报告流程完成。'

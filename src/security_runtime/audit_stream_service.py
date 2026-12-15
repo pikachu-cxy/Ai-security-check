@@ -492,18 +492,12 @@ def absent(root, name):
 
 
 def absence_evidence(risks, name):
-    from .development_risks import digest
     name = relative_path(name)
     require(absent(risks.root, name), 'AUDIT_PATH_PRESENT')
     check = risks.current_check()
     evidence = dict(file_path=name, line_start=1, line_end=1, sha256='ABSENT',
                     dirty_seq=check['dirty_seq'], kind='ABSENCE')
-    ref = 'dre1-' + digest([risks.ref, evidence])[:32]
-    with risks.store.transaction() as db:
-        row = risks.load(db)
-        require(ref in row['evidence'] or len(row['evidence']) < 256, 'DEVELOPMENT_RISK_EVIDENCE_LIMIT')
-        row['evidence'][ref] = evidence
-        risks.store._put(db, risks.ref, row)
+    ref = risks.save_evidence(evidence)
     return dict(evidence_ref=ref, **evidence, content='此路径当前不存在；须结合已授权关联证据判断删除或重命名影响，不能由不存在推断无漏洞。', scanner_run=False)
 
 

@@ -638,6 +638,8 @@ def test_dashboard_reads_only_signed_current_batch_and_owned_evidence(prepared, 
     monkeypatch.setattr(risk_dashboard, 'STATE', state)
     query = dict(editor='codex', workspace=wid, check=ref, seq=str(risks.current_check()['dirty_seq']))
     current = dashboard_view(query)
+    from security_runtime.development_risks import evidence_quota
+    assert current['evidence_quota'] == evidence_quota(risks.current_check(), risks.load())
     node = next(item for item in current['asset_graph']['nodes'] if item['kind'] == 'SOURCE_REGION')
     view = dashboard_view(dict(query, evidence=node['evidence_ref'], asset=node['id']))
     assert view['current']['matches_record'] and view['line_start'] == node['line_start']

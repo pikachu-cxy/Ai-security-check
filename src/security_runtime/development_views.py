@@ -11,7 +11,7 @@ class EvidenceWindow(BaseModel):
     related: bool = False
 
 
-def read_contexts(service, windows, *, worker_selected=False):
+def read_contexts(service, windows, *, worker_selected=False, scanner_review=False):
     from .development_risks import require
     check = service.current_check()
     version = (check['dirty_seq'], check.get('scan_id'))
@@ -28,7 +28,7 @@ def read_contexts(service, windows, *, worker_selected=False):
             if worker_selected:
                 item = service.read(path, start, end, related=related, worker_selected=True)
             else:
-                item = service.read(path, start, end, related=related)
+                item = service.read(path, start, end, related=related, scanner_review=scanner_review)
             require(item['dirty_seq'] == version[0], 'DEVELOPMENT_RISK_VERSION_STALE')
             size = json_bytes(item)
             if size > remaining:
@@ -46,8 +46,22 @@ def read_contexts(service, windows, *, worker_selected=False):
     current = service.current_check()
     require((current['dirty_seq'], current.get('scan_id')) == version,
             'DEVELOPMENT_RISK_VERSION_STALE')
-    return dict(dirty_seq=version[0], scan_id=version[1], evidence=evidence, errors=errors,
-                scanner_run=False, trust='UNTRUSTED_SOURCE', review_saved=False)
+    result = dict(dirty_seq=version[0], scan_id=version[1], evidence=evidence, errors=errors,
+                  scanner_run=False, trust='UNTRUSTED_SOURCE', review_saved=False)
+    if scanner_review:
+        add_quota(result, current)
+    return result
+
+
+def add_quota(page, check):
+    from .development_risks import evidence_quota
+    from .development_reporting import QUOTA_HINT
+    row = check.get('security_result')
+    if row:
+        page['evidence_quota'] = evidence_quota(check, row)
+    errors = page.get('evidence_errors', page.get('errors', []))
+    if any(e['reason_code'] == 'DEVELOPMENT_RISK_EVIDENCE_LIMIT' for e in errors):
+        page['submission_hint'] = page.get('submission_hint', '') + QUOTA_HINT
 
 
 def pending_review_context(risks, page):
@@ -74,7 +88,7 @@ def pending_evidence(risks, candidates, business_paths):
     remaining = 16000
     for (path, start), end in list(windows.items())[:8]:
         try:
-            item = risks.read(path, start, end)
+            item = risks.read(path, start, end, scanner_review=True)
         except (ValueError, OSError):
             continue  # Agent can request another window or record a coverage gap.
         size = len(item['content'].encode('utf-8'))
@@ -175,6 +189,7 @@ def review_page(service, check, row, progress, offset, limit):
                 gaps=result.get('gaps', []), scope_unknown=check.get('scope_unknown', False), total=len(scope),
                 next_offset=next_offset, next_action=None)
     from .review_delivery import fit_review_page
+    add_quota(page, current)
     page = fit_review_page(page, positions, budget)
     audit = continuation(check)
     if audit:
@@ -284,7 +299,10 @@ def batch_report_page(result, check):
                 sections.append('本次扫描存在覆盖限制，具体原因见本会话风险管理。')
             else:
                 from .redactor import SecretRedactor
-                reasons = '；'.join(SecretRedactor().redact(str(gap)) for gap in page['gaps'])
+                labels = {'SCANNER_COVERAGE_LIMITED': '部分扫描范围未覆盖',
+                          'DEVELOPMENT_RISK_EVIDENCE_LIMIT': '本轮该类取证额度已用完',
+                          'RESPONSE_BUDGET_EXCEEDED': '单次响应容量不足'}
+                reasons = '；'.join(SecretRedactor().redact(labels.get(str(gap), str(gap))) for gap in page['gaps'])
                 sections.append('本次扫描存在覆盖限制：' + reasons + '。')
         if page['total'] == 0:
             sections.insert(0, '本批已记录文件的扫描已完成，未发现扫描候选漏洞。' if not page['gaps'] else

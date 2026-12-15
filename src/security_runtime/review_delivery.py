@@ -112,11 +112,11 @@ def collect_evidence(service, candidates, paths, budget):
         core_start = min((lo for lo, hi in covered), default=start)
         core_end = max((hi for lo, hi in covered), default=end)
         try:
-            item = service.read(path, start, end, related=related)
+            item = service.read(path, start, end, related=related, scanner_review=True)
             item = {k: item[k] for k in ('file_path', 'line_start', 'line_end', 'content', 'evidence_ref')}
             size = json_bytes(item)
             if size > budget - used and (core_start, core_end) != (start, end):
-                item = service.read(path, core_start, core_end, related=related)
+                item = service.read(path, core_start, core_end, related=related, scanner_review=True)
                 item = {k: item[k] for k in ('file_path', 'line_start', 'line_end', 'content', 'evidence_ref')}
                 size = json_bytes(item)
             if size <= budget - used:

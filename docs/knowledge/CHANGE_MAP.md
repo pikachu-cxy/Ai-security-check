@@ -1,5 +1,7 @@
 # 从开发需求定位代码
 
+[取证额度与验收](EVIDENCE_QUOTA_PLAN.md)涉及 `development_risks.py` 的 `save_evidence`、`development_views.py`、`audit_graph_view.py` 与工作台，回归见 `tests/test_evidence_quota.py`、`tests/test_deep_audit.py` 和 `tests/test_risk_dashboard_ui.cjs`。
+
 ## Runtime 更新
 
 - 更新阶段日志由 `runtime_update.py` 写入安装级 `runtime-updates.db` 的 `update_log` 表。传输失败测试和安装流程日志断言见 `tests/test_runtime_update.py`。

@@ -16,6 +16,7 @@ GAPS = {
     'INITIAL_EVIDENCE_WINDOW_LIMIT': '部分源码片段未取得同版本证据',
     'ASSET_GRAPH_RESPONSE_LIMIT': '达到资产首包的响应容量上限',
     'RESPONSE_BUDGET_EXCEEDED': '证据读取超出响应容量',
+    'DEVELOPMENT_RISK_EVIDENCE_LIMIT': '本轮该类取证额度已用完',
     'EVIDENCE_READ_FAILED': '证据读取失败',
     'DEVELOPMENT_RISK_RANGE_INVALID': '证据行范围超出文件',
     'DEVELOPMENT_RISK_PATH_NOT_OBSERVED': '路径不在本轮已记录范围',
@@ -148,6 +149,10 @@ def dashboard_view(query):
     ref = query.get('evidence')
     asset = query.get('asset')
     if ref is None and asset is None:
+        from .development_risks import evidence_quota
+        result = check.get('security_result')
+        if result and 'evidence' in result:
+            view['evidence_quota'] = evidence_quota(check, result)
         view['asset_graph'] = dict(view['asset_graph'], gaps=[
             dict(gap, label=GAPS.get(gap['reason'], '部分初始证据未取得'))
             for gap in view['asset_graph']['gaps']])

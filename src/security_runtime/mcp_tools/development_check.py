@@ -101,8 +101,8 @@ def register(server, registry, *, application):
         if windows is not None:
             require(start_line == 1 and end_line == 80 and related is False,
                     'DEVELOPMENT_RISK_INPUT_INVALID')
-            return read_contexts(service, windows)
-        return service.read(file_path, start_line, end_line, related=related)
+            return read_contexts(service, windows, scanner_review=True)
+        return service.read(file_path, start_line, end_line, related=related, scanner_review=True)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False))
     @timed_review

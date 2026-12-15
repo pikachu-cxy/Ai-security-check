@@ -236,6 +236,42 @@ def safe(value):
     return SecretRedactor().redact(value)
 
 
+EVIDENCE_LIMIT = 256
+SCANNER_RESERVE = 32
+
+
+def evidence_quota(check, row):
+    from .user_config import batch_config
+    reserve = SCANNER_RESERVE if batch_config(check)['agent']['review_scanner_findings'] else 0
+    used = sum(item.get('dirty_seq') == check['dirty_seq'] for item in row['evidence'].values())
+    return dict(used=used, limit=EVIDENCE_LIMIT, ordinary_remaining=max(0, EVIDENCE_LIMIT-reserve-used))
+
+
+def covers_scanner_candidate(check, row, evidence):
+    scan = check.get('scan_id')
+    if not scan or check['scanned_seq'] != check['dirty_seq']:
+        return False
+    for risk in row['risks'].values():
+        for obs in risk['observations']:
+            if obs.get('source') == 'SCANNER' and obs.get('scan_id') == scan:
+                finding = obs['finding']
+                if (finding['file_path'] == evidence['file_path'] and
+                        evidence['line_start'] <= finding['line_start'] <= finding['line_end'] <= evidence['line_end']):
+                    return True
+    return False
+
+
+def prune_old_evidence(check, row):
+    # Signed check state also contains in-flight worker receipts, including refs as keys.
+    import re
+    state = dict(check, security_result=dict(row, evidence={}))
+    retained = set(re.findall(r'dre1-[0-9a-f]{32}', json.dumps(state)))
+    for ref, item in list(row['evidence'].items()):
+        seq = item.get('dirty_seq')
+        if type(seq) is int and seq < check['dirty_seq'] and ref not in retained:
+            del row['evidence'][ref]
+
+
 class DevelopmentRisks:
     def __init__(self, development, root, check_ref):
         self.development, self.ref = development, check_ref
@@ -263,7 +299,26 @@ class DevelopmentRisks:
             return self.checks._get(self.store.active.get(), self.ref)
         return self.checks.load(self.ref, self.development.owner)
 
-    def read(self, file_path, start_line=1, end_line=80, *, related=False, worker_selected=False):
+    def save_evidence(self, evidence, *, scanner_review=False):
+        ref = 'dre1-' + digest([self.ref, evidence])[:32]
+        with self.store.transaction() as db:
+            check = self.current_check()
+            require(check['dirty_seq'] == evidence['dirty_seq'], 'DEVELOPMENT_RISK_VERSION_STALE')
+            row = self.load(db)
+            if ref in row['evidence']:
+                return ref
+            quota = evidence_quota(check, row)
+            require(quota['ordinary_remaining'] or (
+                scanner_review and quota['used'] < quota['limit'] and
+                covers_scanner_candidate(check, row, evidence)), 'DEVELOPMENT_RISK_EVIDENCE_LIMIT')
+            if not quota['used'] and row['evidence']:
+                prune_old_evidence(check, row)
+            row['evidence'][ref] = evidence
+            self.store._put(db, self.ref, row)
+        return ref
+
+    def read(self, file_path, start_line=1, end_line=80, *, related=False, worker_selected=False,
+             scanner_review=False):
         name = relative_path(file_path)
         check = self.current_check()
         require(name in check['observed_paths'] or related is True, 'DEVELOPMENT_RISK_PATH_NOT_OBSERVED')
@@ -278,13 +333,8 @@ class DevelopmentRisks:
         require(len(excerpt) <= 24000, 'DEVELOPMENT_RISK_EXCERPT_TOO_LARGE')
         evidence = dict(file_path=name, line_start=start_line, line_end=end_line,
                         sha256=hashlib.sha256(raw).hexdigest(), dirty_seq=check['dirty_seq'])
-        ref = 'dre1-' + digest([self.ref, evidence])[:32]
-        with span('review.evidence_save'), self.store.transaction() as db:
-            row = self.load(db)
-            require(ref in row['evidence'] or len(row['evidence']) < 256, 'DEVELOPMENT_RISK_EVIDENCE_LIMIT')
-            if row['evidence'].get(ref) != evidence:
-                row['evidence'][ref] = evidence
-                self.store._put(db, self.ref, row)
+        with span('review.evidence_save'):
+            ref = self.save_evidence(evidence, scanner_review=scanner_review)
         from .performance_trace import review_event
         review_event('evidence_read', check)
         return dict(evidence_ref=ref, **evidence,

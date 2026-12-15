@@ -95,15 +95,21 @@ def test_evidence_must_cover_original_alert_not_only_related_file(sample, monkey
     assert raised.value.recovery['arguments']['start_line'] == 2
 
 
-def test_business_limitations_and_old_receipts_do_not_complete(sample, monkeypatch):
+def test_business_limitations_preserve_gaps_and_old_receipts_do_not_complete(sample, monkeypatch):
     scanner(sample, monkeypatch)
     risks = sample[3]
     risks.submit([review(risks)], 1, business_reviews=[business(risks, limitations=['caller unknown'])])
-    assert progress(risks)['pending_business_paths'] == ['query.py']
+    state = progress(risks)
+    assert state['pending_business_paths'] == []
+    assert state['business_review'] == 'PARTIAL'
+    assert state['business_coverage_gaps'] == [
+        dict(file_path='query.py', coverage='UNKNOWN', reasons=['caller unknown'])]
     risks.submit([], 1, business_reviews=[business(risks)])
     assert progress(risks)['host_review_completed']
+    assert not progress(risks)['business_coverage_gaps']
     risks.submit([], 1, business_reviews=[business(risks, limitations=['new uncertainty'])])
-    assert not progress(risks)['host_review_completed']
+    assert progress(risks)['business_review'] == 'PARTIAL'
+    assert progress(risks)['business_coverage_gaps'][0]['reasons'] == ['new uncertainty']
     risks.submit([], 1, business_reviews=[business(risks)])
     assert progress(risks)['host_review_completed']
     with risks.store.transaction() as db:
@@ -113,14 +119,17 @@ def test_business_limitations_and_old_receipts_do_not_complete(sample, monkeypat
     assert not progress(risks)['host_review_completed']
 
 
-def test_inconclusive_candidate_stays_pending(sample, monkeypatch):
+def test_saved_inconclusive_candidate_is_distinct_from_unsubmitted_work(sample, monkeypatch):
     scanner(sample, monkeypatch)
     risks = sample[3]
     risks.submit([review(risks)], 1, business_reviews=[business(risks)])
     assert progress(risks)['host_review_completed']
     risks.submit([review(risks, decision='INCONCLUSIVE')], 1)
-    assert progress(risks)['pending_scanner_ids']
-    assert not progress(risks)['host_review_completed']
+    state = progress(risks)
+    assert state['pending_scanner_ids'] == []
+    assert state['inconclusive_scanner_ids'] == list(risks.load()['risks'])
+    assert len(state['inconclusive_scanner_ids']) == 1
+    assert state['host_review_completed']
 
 
 @pytest.mark.parametrize('review_enabled,audit_enabled', [(True, False), (False, True), (False, False)])
