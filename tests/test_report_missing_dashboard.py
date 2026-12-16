@@ -24,7 +24,7 @@ def test_false_positive_report_with_coverage_gap_and_optional_dashboard(monkeypa
     if url:
         assert f'[本会话风险管理]({url})' in report
     else:
-        assert 'SCANNER_COVERAGE_LIMITED' in report
+        assert 'SCANNER_COVERAGE_LIMITED' not in report and '覆盖限制' in report
         assert '链接暂不可用' in report
         assert '具体原因见本会话风险管理' not in report
 

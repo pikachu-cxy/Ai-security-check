@@ -8,10 +8,12 @@ from security_runtime.review_delivery import json_bytes
 from security_runtime.user_config import DEFAULTS, validate_preferences
 
 
-def seed(sample, monkeypatch, count=27, budget=65536):
+def seed(sample, monkeypatch, count=27, budget=65536, first=None):
     root, service, ref, risks = sample
     finding = scanner(sample, monkeypatch)
     findings = [dict(finding, id=f's{i}', fingerprint=f'f{i}') for i in range(count)]
+    if first:
+        findings[0].update(first)
     monkeypatch.setattr('security_runtime.storage.ReadOnlySQLiteStore.get_scan',
                         lambda *_: dict(target_profile=dict(path=str(root)), findings=findings))
     with service.store(root).transaction() as db:
@@ -201,3 +203,62 @@ def test_recorded_file_completion_is_independent_of_watch_diagnostics(sample, mo
     assert saved['gaps'] == gaps
     assert '经复核，1 条扫描告警为误报，无需处理。' in saved['report_text']
     assert ('覆盖限制' in saved['report_text']) == bool(gaps)
+
+
+def test_mixed_alerts_recover_original_rule_and_scope(sample, monkeypatch):
+    from security_runtime.dashboard_records import enrich
+    from security_runtime.dashboard_presentation import present
+    original = dict(category='best-practice', title='Props spread', description='Avoid spreading props',
+                    technical_details=dict(rule_id='typescript.react.best-practice.react-props-spreading.react-props-spreading'),
+                    fix_advice='检查受影响代码并修复；修改会纳入正常开发检查。', scanner_sources=['opengrep'])
+    risks = seed(sample, monkeypatch, 30, first=original)
+    risk = next(r for r in risks.load()['risks'].values() if r['finding']['title']=='Props spread')
+    original = risk['observations'][0]['finding']
+    page = risks.get(limit=None, review_only=True)
+    values = [dict(same_issue_as=c['id'], decision='INCONCLUSIVE' if c['id']==risk['id'] else 'DISMISSED',
+                   rationale='调用方来源尚未核实。', evidence_refs=c['evidence_refs']) for c in page['candidates']]
+    saved = risks.submit(values, page['dirty_seq'], scan_id=page['scan_id'], return_risks=True, final_report=True)
+    report = saved['report_text']
+    for part in ('30 条扫描告警', '已确认 0 项，待确认 1 项', '29 条扫描告警为误报', 'React 元素',
+                 '{...props}', '如果外部数据', '检查调用方', '调用方来源尚未核实', 'opengrep'):
+        assert part in report
+    assert report.index('误报') < report.index('###') and '潜在安全风险' not in report
+    stored = risks.load()['risks'][risk['id']]
+    view = enrich(dict(location='query.py:2'), {}, stored, scope={'project_id':'test'})
+    assert present(view)['presentation']['title_zh'] in report
+    assert stored['observations'][0]['finding'] == original
+
+
+def test_partial_report_fields_and_unknown_rule():
+    from security_runtime.dashboard_presentation import present
+    from security_runtime.development_report import render_risk
+    finding = dict(category='best-practice', title='English', description='Unexpected attribute',
+                   technical_details=dict(rule_id='other-rule'), file_path='ui.tsx', line_start=1)
+    p = present(finding)['presentation']
+    assert 'other-rule' in p['title_zh'] and 'Unexpected attribute' in p['technical_explanation_zh']
+    assert 'React' not in p['title_zh']
+    item = dict(id='x', decision='INCONCLUSIVE', finding=finding,
+                assessment=dict(report_content=dict(problem='调用方可传入属性。', unknowns='缺少调用入口证据。'),
+                                report_text='**可能影响** 可能改变按钮行为。', rationale='暂时无法判断。'))
+    report = render_risk(item, 'fixture', reviewed=True)
+    assert all(t in report for t in ['调用方可传入属性', '可能改变按钮行为', '缺少调用入口证据'])
+    assert '暂时无法判断' not in report
+
+
+def test_compact_audit_deduplicates_files_and_ranges(monkeypatch):
+    from security_runtime import audit_graph_view as view
+    gaps = ['a.ts:2-4 变更片段未覆盖','a.ts:3-5 变更片段未覆盖','a.ts:9-9 变更片段未覆盖']
+    assert view.merged_gaps(gaps+gaps) == ['a.ts:2-5 变更片段未覆盖','a.ts:9-9 变更片段未覆盖']
+    monkeypatch.setattr(view, 'graphs', lambda _: dict(round_id='r', audit_graph=dict(
+        status='PARTIAL', stop_reason='已用完两波任务', gaps=gaps)))
+    check = dict(audit_stream={'enabled':True}, dirty_seq=1, deep_audit=dict(round_id='r', dirty_seq=1))
+    progress = dict(pending_business_paths=['b.ts','c.ts','c.ts'], business_coverage_gaps=[dict(file_path='a.ts')]*2)
+    short = ''.join(view.report_lines(check, progress, linked=True))
+    assert '2 个文件未审' in short and '1 个文件覆盖' in short and '两波' not in short and 'a.ts' not in short
+    full = ''.join(view.report_lines(check, progress))
+    assert all(full.count(p)==1 for p in ('a.ts','b.ts','c.ts'))
+    gaps.extend(['b.ts:1-2 变更片段未覆盖', 'd.ts:4-5 必要关联证据未覆盖',
+                 'e.ts 未覆盖本轮变更（变更行尚未定位）'])
+    full = ''.join(view.report_lines(check, progress))
+    assert '2 个文件未审' in full and '3 个文件覆盖' in full
+    assert all(full.count(p)==1 for p in ('a.ts','b.ts','c.ts','d.ts','e.ts'))

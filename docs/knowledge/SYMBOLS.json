@@ -147,24 +147,28 @@
     },
     {
       "path": "src/security_runtime/audit_graph_view.py",
-      "sha256": "5c824941ec82a0fbc2d0e28f974938703b8015991b726bf6845bb71be21cc580",
+      "sha256": "a4e39b90a377eba1cd7dd09637c64287b915e12b21cb4aa5bfc8c8bb7d6514ba",
       "purpose": "Read-only projections of the saved, version-bound local audit graphs.",
       "symbols": [
         {
           "name": "graphs",
-          "line": 26
+          "line": 25
+        },
+        {
+          "name": "merged_gaps",
+          "line": 75
         },
         {
           "name": "report_lines",
-          "line": 76
+          "line": 97
         },
         {
           "name": "dashboard_view",
-          "line": 119
+          "line": 157
         },
         {
           "name": "evidence_view",
-          "line": 173
+          "line": 214
         }
       ]
     },
@@ -486,7 +490,7 @@
     },
     {
       "path": "src/security_runtime/business_audit.py",
-      "sha256": "303e524e26a32c35c83855f3cec6c66d3ae98b7223b42aaa71e5ae5f373f7f31",
+      "sha256": "77e8721bceff84e14e7ac3dbd453a56e2422cc8ddd2156c3526229c311a6bf00",
       "purpose": "Host-scheduled, version-bound read-only audit handoffs during development.",
       "symbols": [
         {
@@ -2107,34 +2111,34 @@
     },
     {
       "path": "src/security_runtime/dashboard_presentation.py",
-      "sha256": "d93d797e937dfc4d9aff0553429c66c71317f85ed61756d0c71262f5098ab0f8",
+      "sha256": "eb840f74b8de82ac36003d99cb9f491c4b882b430c44abec4f51f6d99214ee0c",
       "purpose": "Chinese dashboard projections; never alter findings, decisions or evidence.",
       "symbols": [
         {
           "name": "chinese",
-          "line": 27
+          "line": 33
         },
         {
           "name": "normalized",
-          "line": 32
+          "line": 38
         },
         {
           "name": "section",
-          "line": 36
-        },
-        {
-          "name": "_render",
           "line": 42
         },
         {
+          "name": "_render",
+          "line": 48
+        },
+        {
           "name": "present",
-          "line": 73
+          "line": 91
         }
       ]
     },
     {
       "path": "src/security_runtime/dashboard_records.py",
-      "sha256": "93c583f397f8fc2282550a68381044445d91d9f926d100f8ea78d6bb7b7bbbf6",
+      "sha256": "d3cd097306d0b7ec4c93b4b97c33f377e8cdc564bc3dec277cc5abcb9109fb89",
       "purpose": "Public read models and locally authorized writes; never scan or edit source.",
       "symbols": [
         {
@@ -2147,15 +2151,15 @@
         },
         {
           "name": "locate",
-          "line": 57
+          "line": 60
         },
         {
           "name": "mutate",
-          "line": 84
+          "line": 87
         },
         {
           "name": "create",
-          "line": 108
+          "line": 111
         }
       ]
     },
@@ -3184,7 +3188,7 @@
     },
     {
       "path": "src/security_runtime/development_report.py",
-      "sha256": "8d73488ea128c268db2f77b9b9078a1ff8adda1466e4b9742fd824b596fcdefd",
+      "sha256": "327ae942f15c96c78164e021b4f1438eebe09a9b1439277e79ab8ba03371f383",
       "purpose": "Product-owned Chinese risk reports from saved, version-checked facts.",
       "symbols": [
         {
@@ -3197,25 +3201,25 @@
         },
         {
           "name": "review_label",
-          "line": 64
+          "line": 62
         },
         {
           "name": "render_sections",
-          "line": 70
+          "line": 68
         },
         {
           "name": "render_dependency_group",
-          "line": 95
+          "line": 93
         },
         {
           "name": "business_coverage",
-          "line": 132
+          "line": 130
         }
       ]
     },
     {
       "path": "src/security_runtime/development_reporting.py",
-      "sha256": "800097d9afd7162940afbe108c2e343ef147ad9d518017fd627049986ae4c418",
+      "sha256": "776fe267b2e1efe494022e0d02c49fa43a63319c6c43f1b8f230b1cda3daa636",
       "purpose": "Shared reporting instructions, not a receipt that the host reported a result.",
       "symbols": [
         {
@@ -3257,7 +3261,7 @@
     },
     {
       "path": "src/security_runtime/development_risks.py",
-      "sha256": "8f1a12c80530c3cd42b041e688b7197916e210d9e2ad2c530790263b11bf1907",
+      "sha256": "971ba08ed0718538ff116cd5df6bc21bbcae3a9e45e314ae5877a0b501bac4c1",
       "purpose": "Version-bound development findings and repairs, independent of scanner truth.",
       "symbols": [
         {
@@ -3298,107 +3302,107 @@
         },
         {
           "name": "digest",
-          "line": 220
+          "line": 222
         },
         {
           "name": "DevelopmentRiskError",
-          "line": 224
+          "line": 226
         },
         {
           "name": "DevelopmentRiskError.__init__",
-          "line": 225
+          "line": 227
         },
         {
           "name": "require",
-          "line": 230
+          "line": 232
         },
         {
           "name": "safe",
-          "line": 235
+          "line": 237
         },
         {
           "name": "evidence_quota",
-          "line": 243
+          "line": 245
         },
         {
           "name": "covers_scanner_candidate",
-          "line": 250
+          "line": 252
         },
         {
           "name": "prune_old_evidence",
-          "line": 264
+          "line": 266
         },
         {
           "name": "DevelopmentRisks",
-          "line": 275
+          "line": 277
         },
         {
           "name": "DevelopmentRisks.__init__",
-          "line": 276
+          "line": 278
         },
         {
           "name": "DevelopmentRisks.fresh",
-          "line": 284
+          "line": 286
         },
         {
           "name": "DevelopmentRisks.load",
-          "line": 289
+          "line": 291
         },
         {
           "name": "DevelopmentRisks.current_check",
-          "line": 297
+          "line": 299
         },
         {
           "name": "DevelopmentRisks.save_evidence",
-          "line": 302
+          "line": 304
         },
         {
           "name": "DevelopmentRisks.read",
-          "line": 320
+          "line": 322
         },
         {
           "name": "DevelopmentRisks.evidence",
-          "line": 344
+          "line": 346
         },
         {
           "name": "DevelopmentRisks.import_scanner",
-          "line": 360
+          "line": 362
         },
         {
           "name": "DevelopmentRisks.publish_scan",
-          "line": 390
+          "line": 392
         },
         {
           "name": "DevelopmentRisks.sync_scanner",
-          "line": 403
+          "line": 405
         },
         {
           "name": "DevelopmentRisks.submit",
-          "line": 408
+          "line": 410
         },
         {
           "name": "DevelopmentRisks._submit",
-          "line": 418
+          "line": 420
         },
         {
           "name": "DevelopmentRisks.get",
-          "line": 692
+          "line": 694
         },
         {
           "name": "DevelopmentRisks.prepare_fix",
-          "line": 790
+          "line": 797
         },
         {
           "name": "DevelopmentRisks.resolve",
-          "line": 845
+          "line": 852
         },
         {
           "name": "DevelopmentRisks.manage",
-          "line": 878
+          "line": 885
         },
         {
           "name": "DevelopmentRisks.disposition",
-          "line": 893
+          "line": 900
         }
       ]
     },
@@ -3501,7 +3505,7 @@
     },
     {
       "path": "src/security_runtime/development_views.py",
-      "sha256": "2e4658b5d5a5ca2e7a6ac59e04399135226be93c5dc87c4916f71dc8bfecc4c2",
+      "sha256": "5435f438aa319b90a30f2da01329854df9909cc99a59e7b7c7eafa171f36184a",
       "purpose": "Compact MCP projections; never change saved risks or review requirements.",
       "symbols": [
         {
@@ -3538,15 +3542,15 @@
         },
         {
           "name": "final_report_receipt",
-          "line": 322
+          "line": 311
         },
         {
           "name": "review_receipt",
-          "line": 339
+          "line": 328
         },
         {
           "name": "closeout_page",
-          "line": 350
+          "line": 339
         }
       ]
     },
@@ -5272,7 +5276,7 @@
     },
     {
       "path": "src/security_runtime/guidance/development_check_guidance.py",
-      "sha256": "c26141797a23b3e467fe3f889a28d7b01ea78702ed33ddf4f79a61b4aeaf6e44",
+      "sha256": "c312d8a66f91fb385703099b2274002efcbd2041f9c2fbee7bfdf8d953ee4e22",
       "purpose": "Default observed-edit workflow; strict task audits keep their original method.",
       "symbols": []
     },
@@ -7448,7 +7452,7 @@
     },
     {
       "path": "src/security_runtime/mcp_tools/development_check.py",
-      "sha256": "13501b7190091f9ce1eada6a21d183b54ece3c53458d7c4b2e942716e919bb50",
+      "sha256": "f53e9101e2ba7739b23e48d975d3a2378266ce975e18a72111479e03fc7f6ce4",
       "purpose": "Lightweight observed-edit checks; strict task audits remain a separate API.",
       "symbols": [
         {
@@ -15747,7 +15751,7 @@
     },
     {
       "path": "src/security_runtime/tasks/ownership.py",
-      "sha256": "0e0d3bfec425dc38bc8aab8f176c3576502dc1d9d6cfc6c0c178a56dccafcf0d",
+      "sha256": "c5f5944209508a563ee14b2ed526c101e0a6936e19c26ea9cfed9741ca704307",
       "purpose": "Internal task routing scopes; never an edit grant or a client-supplied owner.",
       "symbols": [
         {

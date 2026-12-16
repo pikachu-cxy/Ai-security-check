@@ -30,7 +30,7 @@ INSTRUCTIONS = (
     '不向用户追加范围未知提示，不据此否定已完成的扫描，也不能扩称全项目检查完成。'
     '仅呈现未排除、未暂缓、未解决且需要提醒的风险。'
     '每项风险先写标题、级别和来源（区分 Agent 判断与扫描器原始评级）、文件行链接和已知函数名；'
-    '优先提交 report_content 的 title/problem/impact/advice/unknowns/function_name；产品生成中文固定模板、位置、选择和链接。原样交付 report_text，不再重写或追加通用免责声明；只有具体未知事项才展示尚未确认。'
+    '确认和待确认项都结合源码和规则提交 report_content 的 title/problem/impact/advice/unknowns/function_name；产品生成中文固定模板、位置、选择和链接。原样交付 report_text，不再重写或追加通用免责声明；只有具体未知事项才展示尚未确认。'
     '问题包含依据及已有防护，影响说明触发条件，未知不得编造；标签随用户语言翻译。'
     '按 analysis_requirements 决定是否复核；两项均跳过时只报告静态候选，不能冒充 Agent 确认。'
     '提交保存不代表整体完成；按 review_progress 补齐待复核告警与业务审计路径。'

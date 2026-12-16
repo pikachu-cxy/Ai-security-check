@@ -5,9 +5,12 @@ import re
 from functools import lru_cache
 from .redactor import SecretRedactor
 
-VERSION = 'zh-risk-presentation-v1'
+VERSION = 'zh-risk-presentation-v2'
 # Templates describe possibilities, not proof of exploitability.
 TEMPLATES = {
+ 'react-props-spreading': ('React 元素可能接收非预期属性', '组件通过 {...props} 将剩余属性传给原生 HTML 元素，可能覆盖已有设置。',
+    '如果外部数据能控制传入的属性，就可能改变元素行为。仅凭属性展开无法确认存在漏洞。',
+    '检查调用方传入的属性来源。若包含不可信数据，只传递业务允许的属性。'),
  'sql-injection': ('SQL 注入风险', '外部输入可能参与 SQL 查询拼接，需核对是否缺少参数化绑定。', '如果攻击者能控制这些输入，可能绕过查询限制读取或修改数据；范围取决于查询和数据库权限。', '使用参数化查询，将数据与 SQL 语句结构分离。'),
  'command-injection': ('命令注入风险', '不可信输入可能进入系统命令执行，需核对参数传递和输入限制。', '如果输入可被攻击者控制，可能执行程序原本不允许的系统操作。', '优先使用专用 API；必须执行命令时使用固定程序和独立参数，并限制参数取值。'),
  'path-traversal': ('文件路径越界风险', '外部输入可能影响文件路径，需核对规范化后的路径是否被限制在授权目录。', '攻击者可能访问原本不允许读取或修改的文件，具体影响取决于文件操作和程序权限。', '规范化路径后验证目录边界，并处理符号链接与访问权限。'),
@@ -19,7 +22,10 @@ TEMPLATES = {
  'business-logic': ('业务逻辑风险', '业务流程可能缺少必要约束或状态校验，需结合实际操作顺序和业务规则核对。', '如果该流程可被绕过，可能产生不符合业务规则的操作或损失；具体后果以审计证据为准。', '在服务端落实业务约束，并验证异常顺序、重复操作和边界条件。'),
  'authorization': ('访问控制风险', '业务操作可能缺少身份、资源归属或权限校验，需结合实际流程核对。', '如果校验可被绕过，用户可能查看他人的数据或执行无权执行的操作。', '在服务端验证每次操作的身份、资源归属和权限，默认拒绝未授权访问。'),
 }
-RULE_CATEGORIES = {'ai-security.java.trust-all-hostname':'tls', 'ai-security.java.trust-all-certificates':'tls'}
+RULE_CATEGORIES = {
+    'typescript.react.best-practice.react-props-spreading.react-props-spreading':'react-props-spreading',
+    'react-props-spreading':'react-props-spreading',
+    'ai-security.java.trust-all-hostname':'tls', 'ai-security.java.trust-all-certificates':'tls'}
 ALIASES = {'sql':'sql-injection', 'sqli':'sql-injection', 'secrets':'secret', 'path':'path-traversal', 'command':'command-injection', 'business-logic':'business-logic'}
 FALLBACK = ('潜在安全风险', '扫描或审计记录报告此位置存在潜在风险，当前尚无对应的中文规则解释。', '具体影响尚未确认，请结合原始说明、调用路径和访问权限核对。', '结合原始规则和代码证据确定修复措施；当前暂无专门的中文修复说明。')
 
@@ -46,21 +52,33 @@ def _render(payload):
     category = 'business-logic' if normalized(raw_category) == 'businesslogic' else ALIASES.get(raw_category, raw_category)
     category = RULE_CATEGORIES.get(row.get('rule_id'), category)
     template = TEMPLATES.get(category, FALLBACK)
+    rule = row.get('rule_id', '')
+    if template is FALLBACK and rule:
+        # Keep only a short inert excerpt of the redacted scanner message.
+        name = re.sub(r'[^\w.-]', '', rule)[:120]
+        excerpt = ' '.join((row.get('description') or row.get('title') or '').split())[:240]
+        excerpt = re.sub(r'[\[\]<>*\x60|\\]', '', excerpt)
+        if name and excerpt:
+            template = (f'扫描规则 {name} 命中', '扫描器原文摘要：' + excerpt,
+                        '仅凭规则命中无法确定实际影响，需要核实触发条件。',
+                        '对照规则说明检查命中位置及其调用方，确认触发条件后再决定是否修改。')
     preserve_details = category == 'business-logic' and row.get('host_reviewed')
     heading = re.match(r'^\*\*([^*]+)\*\*', report)
-    title = heading[1] if heading and chinese(heading[1]) else row.get('title', '')
+    title = row['structured'].get('title') or (heading[1] if heading and chinese(heading[1]) else row.get('title', ''))
     result = dict(title_zh=title if chinese(title) or (preserve_details and title.strip()) else template[0])
     sources = {}
     fields = [('technical_explanation_zh','问题','description',1), ('plain_impact_zh','可能影响','impact',2), ('advice_zh','建议修复','advice',3), ('unknowns_zh','尚未确认','unknowns',None)]
     for key,label,raw,index in fields:
         candidate = section(report, label)
         source = 'REVIEW_REPORT'
-        if not chinese(candidate):
+        if row['structured'].get(raw):
+            candidate = row['structured'][raw]
+        elif not chinese(candidate):
             candidate,source = row.get(raw,''),'SAVED_CONTENT'
         duplicate = key == 'plain_impact_zh' and normalized(candidate) in {
             normalized(result.get('technical_explanation_zh','')), normalized(row.get('description','')), normalized(section(report,'问题'))}
         if (not (chinese(candidate) or (preserve_details and candidate.strip()))
-                or duplicate or candidate in {'具体影响尚未确认。', '未记录'}):
+                or duplicate or candidate in {'检查受影响代码并修复；修改会纳入正常开发检查。', '具体影响尚未确认。', '未记录'}):
             candidate = template[index] if index is not None else '实际可达性、外部防护和当前源码状态尚需结合原始记录确认。'
             source = 'CATEGORY_TEMPLATE' if category in TEMPLATES else 'CONSERVATIVE_FALLBACK'
         result[key] = candidate
@@ -75,13 +93,18 @@ def present(row):
     redact = SecretRedactor().redact
     display = dict(row)
     content = row.get('report_content') or {}
+    structured = {}
+    details = row.get('technical_details') or {}
+    display['rule_id'] = details.get('rule_id') or details.get('original_rule_id') or row.get('rule_id')
+    if row.get('decision') == 'INCONCLUSIVE' and isinstance(row.get('assessment'), str):
+        display['unknowns'] = row['assessment'] or display.get('unknowns')
     if content:
-        display['report_text'] = ''
         for name, target in [('title','title'),('problem','description'),('impact','impact'),('advice','advice'),('unknowns','unknowns')]:
-            if content.get(name):
-                display[target] = content[name]
+            if chinese(content.get(name)):
+                structured[target] = redact(content[name])[:2000]
     keys = ('title','description','impact','advice','unknowns','report_text','category','rule_id')
     fields = {k:redact(str(display.get(k) or ''))[:20000 if k=='report_text' else 4000] for k in keys}
+    fields['structured'] = structured
     fields['host_reviewed'] = row.get('confidence') == 'HOST_REVIEWED'
     payload = json.dumps(fields, sort_keys=True)
     return dict(row, presentation=json.loads(json.dumps(_render(payload), ensure_ascii=False)))

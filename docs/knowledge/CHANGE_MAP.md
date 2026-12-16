@@ -1,5 +1,7 @@
 # 从开发需求定位代码
 
+中文风险说明见 dashboard_presentation.py、development_report.py，汇总与覆盖缺口见 development_views.py、audit_graph_view.py，回归入口见 test_review_delivery.py。见[报告说明](REPORT_IMPROVEMENT_PLAN.md)。
+
 [取证额度与验收](EVIDENCE_QUOTA_PLAN.md)涉及 `development_risks.py` 的 `save_evidence`、`development_views.py`、`audit_graph_view.py` 与工作台，回归见 `tests/test_evidence_quota.py`、`tests/test_deep_audit.py` 和 `tests/test_risk_dashboard_ui.cjs`。
 
 ## Runtime 更新

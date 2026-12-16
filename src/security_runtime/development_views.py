@@ -180,7 +180,7 @@ def review_page(service, check, row, progress, offset, limit):
     page = dict(view='review', check_ref=service.ref, dirty_seq=seq, scan_id=scan, candidates_ready=True,
                 scanner_review=progress['scanner_review'], business_review=progress['business_review'],
                 submission_hint='已有候选直接复制该项 same_issue_as（非空字符串）及 evidence_refs，'
-                                '在提交顶层传一次本页 scan_id，逐项填写 decision、rationale；确认项另填 report_text。'
+                                '在提交顶层传一次本页 scan_id，逐项填写 decision、rationale；确认和待确认项都用 report_content 结合源码和规则写中文标题、问题、条件性影响、建议及已知函数名，待确认项用 unknowns 说明缺少的证据。'
                                 'related_confirmed 是当前版本已保存的同文件审计发现，不是重复判定。证据确认同一问题时传 DISMISSED 和 duplicate_of（同批确认项或该已保存审计项 id），不同问题分别报告。',
                 candidates=candidates, business_paths=paths, evidence=evidence, evidence_errors=evidence_errors,
                 delivery_metrics=delivery_metrics, response_budget_bytes=budget, trust='UNTRUSTED_SOURCE',
@@ -253,10 +253,31 @@ def batch_report_page(result, check):
         return page  # Actual unsubmitted work still has a bounded continuation.
     sections = []
     totals = page.get('report_totals', {})
-    if page.get('offset', 0) == 0 and (totals.get('confirmed') or totals.get('inconclusive')):
-        scan_state = '本批已记录文件的扫描已完成。' if not page['gaps'] else '本批扫描结果已保存，存在扫描覆盖限制。'
-        sections.append(scan_state + (' 扫描候选未经 Agent 复核。' if scanner_skipped else
-            f" 已确认 {totals.get('confirmed', 0)} 项，待确认 {totals.get('inconclusive', 0)} 项。"))
+    from .audit_graph_view import report_lines
+    url = session_url(check['workspace'], check['owner'], check_ref=page['check_ref'],
+                      scan_id=page['scan_id'], seq=page['dirty_seq'])
+    audit_lines = report_lines(check, progress, linked=bool(url))
+    if not page.get('offset'):
+        scanner_count = totals.get('scanner_count')
+        if scanner_count and scanner_skipped:
+            sections.append(f'本批有 {scanner_count} 条扫描候选，未经 Agent 复核。')
+        elif scanner_count and (totals['scanner_confirmed'] or totals['scanner_inconclusive']):
+            sections.append(f"本批有 {scanner_count} 条扫描告警，已确认 {totals['scanner_confirmed']} 项，待确认 {totals['scanner_inconclusive']} 项。")
+        if totals.get('false_positives'):
+            sections.append(f"经复核，{totals['false_positives']} 条扫描告警为误报，无需处理。")
+        if totals.get('duplicates'):
+            sections.append(f"{totals['duplicates']} 条重复告警已关联到同批确认项。")
+        confirmed = totals.get('confirmed', 0) - totals.get('scanner_confirmed', 0)
+        uncertain = totals.get('inconclusive', 0) - totals.get('scanner_inconclusive', 0)
+        if confirmed or uncertain:
+            sections.append(f'业务审计独立发现中，已确认 {confirmed} 项，待确认 {uncertain} 项。')
+        if page['total'] == 0:
+            sections.append('本批已记录文件的扫描已完成，未发现扫描候选漏洞。' if not page['gaps'] else
+                            '本批扫描未发现扫描候选漏洞，但存在扫描覆盖限制。')
+        elif page['gaps']:
+            sections.append('本次扫描存在覆盖限制，具体原因见本会话风险管理。' if url else
+                            '本次扫描存在覆盖限制，部分扫描范围未覆盖。')
+        sections.extend(audit_lines)
     visible = []
     for item in page['risks']:
         if item['reminder_suppressed']:
@@ -271,42 +292,10 @@ def batch_report_page(result, check):
         sections.append('\n\n---\n\n'.join(rendered))
     needs_link = bool(rendered or totals.get('confirmed') or totals.get('inconclusive')
                       or totals.get('false_positives') or totals.get('duplicates') or page['gaps'])
-    from .audit_graph_view import report_lines
-    audit_lines = report_lines(check)
     needs_link = needs_link or bool(audit_lines)
-    url = session_url(check['workspace'], check['owner'], check_ref=page['check_ref'],
-                      scan_id=page['scan_id'], seq=page['dirty_seq'])
     page['session_url'] = url
     page['link_in_report'] = False
     if page['next_offset'] is None:
-        sections.extend(audit_lines)
-        if totals.get('duplicates'):
-            sections.append(f"{totals['duplicates']} 条重复告警已关联到同批确认项。")
-        if totals.get('false_positives'):
-            sections.append(f"经复核，{totals['false_positives']} 条扫描告警为误报，无需处理。")
-        if deferred:
-            labels = {'READY':'待派发', 'RUNNING':'进行中', 'UNSUPPORTED':'当前宿主不支持', 'NOT_STARTED':'尚未开始',
-                      'INTERRUPTED':'已中断', 'NEEDS_REVIEW':'源码更新，需补审', 'CANCELLED':'已取消', 'FAILED':'失败'}
-            state = audit_status(check)['status']
-            sections.append('业务逻辑审计'+labels.get(state, '尚未完成')+'；待审文件：'+
-                            '、'.join(progress['pending_business_paths'])+'。')
-        for gap in progress.get('business_coverage_gaps', []):
-            reasons = '；'.join(gap['reasons']) or '未提供具体范围'
-            label = '审计未覆盖' if gap['coverage'] == 'PARTIAL' else '历史审计覆盖范围待确认'
-            sections.append(f"{label}：{gap['file_path']} — {reasons}")
-        if page['gaps'] and page['total']:
-            if url:
-                sections.append('本次扫描存在覆盖限制，具体原因见本会话风险管理。')
-            else:
-                from .redactor import SecretRedactor
-                labels = {'SCANNER_COVERAGE_LIMITED': '部分扫描范围未覆盖',
-                          'DEVELOPMENT_RISK_EVIDENCE_LIMIT': '本轮该类取证额度已用完',
-                          'RESPONSE_BUDGET_EXCEEDED': '单次响应容量不足'}
-                reasons = '；'.join(SecretRedactor().redact(labels.get(str(gap), str(gap))) for gap in page['gaps'])
-                sections.append('本次扫描存在覆盖限制：' + reasons + '。')
-        if page['total'] == 0:
-            sections.insert(0, '本批已记录文件的扫描已完成，未发现扫描候选漏洞。' if not page['gaps'] else
-                            '本批扫描未发现扫描候选漏洞，但存在扫描覆盖限制。')
         if totals.get('actionable_confirmed'):
             sections.append('你可以选择：**修复／暂不处理**。可指定风险编号分别处理。')
         if needs_link:

@@ -157,7 +157,7 @@ def operate(risks, action, audit_id=None, agent_ref=None):
             '补读不传 expected_seq 或 scan_id；行号参数为 start_line/end_line（不是 line_start/line_end），路径外依赖标 related=true。'
             'business_reviews 用 coverage=COMPLETE/PARTIAL 标记覆盖，PARTIAL 必须在 uncovered 列出具体未审范围，背景说明放 limitations。子 Agent 不编辑、不扫描、不提交；'
             '完成后由主 Agent 以本次 dirty_seq 和 audit_id 调用 submit_development_review，保留完整报告和 business_reviews。'
-            '确认项优先传 report_content 的中文 title/problem/impact/advice 及具体 unknowns/function_name，由产品固定排版；旧 report_text 兼容保留。'
+            '确认和待确认项都传 report_content 的中文 title/problem/impact/advice 及具体 unknowns/function_name，由产品固定排版；旧 report_text 兼容保留。'
             '保存回执若为 WAITING_FOR_STATIC_SCAN，先只交付开发结果和验证，说明安全报告待收尾，不提前展开漏洞；正常结束触发 Stop 后统一报告，不主动扫描或轮询。'
             '新编辑使输入失效时取消旧子 Agent，重新 prepare；旧版本不能保存。'
             '参数失败只修报错字段，保留 observations、证据和报告，不以空发现替代；修正后重试一次。同错再次失败用 failed 结束原审计并释放租约，完整说明已发现但未保存的漏洞，附 session_url；不得声称已入库。实际创建成功后用 started 回传真实 agent_ref。没有子 Agent 能力时用 unsupported，不可声称已派发。'))

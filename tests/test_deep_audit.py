@@ -93,7 +93,7 @@ def test_unavailable_host_uses_standard_handoff(sample):
     reply = deep_audit.manage(risks, 'prepare', host_parallel=False)
     assert reply['execution_mode'] == 'standard'
     assert reply['registration']['action'] == 'stream_started'
-    assert '单 Worker' in report_lines(risks.current_check())[0]
+    assert '标准业务审计' in report_lines(risks.current_check())[0]
 
 
 @pytest.mark.parametrize('extra,stage', [
@@ -667,7 +667,9 @@ def test_stop_reads_one_combined_partial_report(prepared):
     page = closeout_page(risks, 0, None)
     assert page['closeout_mode'] == 'REPORT'
     assert '深度业务审计部分完成' in page['report_text']
-    assert '停止原因为' in page['report_text'] and path in page['report_text']
-    assert '状态 未完成' in page['report_text']
+    assert '已接受的方向' not in page['report_text'] and 'w1-t' not in page['report_text']
+    assert '待核实' in page['report_text']
+    if not page['session_url']:
+        assert path in page['report_text']
     check = risks.current_check()
     assert check['stop_noticed_audit_revision'] == check['audit_result_revision']

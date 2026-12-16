@@ -1,5 +1,4 @@
 """Read-only projections of the saved, version-bound local audit graphs."""
-from collections import Counter
 from contextlib import closing
 import hashlib
 import os
@@ -73,46 +72,85 @@ def graphs(check):
                 audit_graph=dict(tasks=tasks[:50], status=result['status'], gaps=[]))
 
 
-def report_lines(check):
-    if not check.get('audit_stream'):
-        return []
-    data = graphs(check)
-    audit = data['audit_graph']
-    assets = data['asset_graph']
+def merged_gaps(gaps):
+    """Merge only overlapping ranges with identical paths and coverage reasons."""
+    groups, other = {}, {}
+    for gap in gaps:
+        match = re.fullmatch(r'(.+):(\d+)-(\d+) (变更片段未覆盖|必要关联证据未覆盖)', gap)
+        if not match:
+            other[gap] = None
+            continue
+        path, first, last, label = match.groups()
+        groups.setdefault((path, label), []).append((int(first), int(last)))
+    result = list(other)
+    for (path, label), ranges in groups.items():
+        merged = []
+        for first, last in sorted(ranges):
+            if merged and first <= merged[-1][1]:
+                merged[-1][1] = max(last, merged[-1][1])
+            else:
+                merged.append([first, last])
+        result.extend(f'{path}:{first}-{last} {label}' for first, last in merged)
+    return result
+
+
+def report_lines(check, progress=None, *, linked=False):
+    progress = progress or {}
+    data = graphs(check) if check.get('audit_stream') else {}
+    audit = data.get('audit_graph', {})
     job = check.get('deep_audit') or {}
-    active = job.get('dirty_seq') == check['dirty_seq']
-    limitations = audit.get('limitations', [])
-    scope = ['结论适用边界包括' + '；'.join(limitations) + '。'] if limitations else []
-    if active and audit['status'] == 'COMPLETE':
+    active = bool(job and data and job['dirty_seq'] == check['dirty_seq'] and job['round_id'] == data['round_id'])
+    pending = set(progress.get('pending_business_paths', []))
+    gaps = progress.get('business_coverage_gaps', [])
+    partial = {g['file_path'] for g in gaps}
+    if active and audit['status'] != 'COMPLETE':
+        for gap in audit.get('gaps', []):
+            match = re.fullmatch(r'(.+?)(?::\d+-\d+ (?:变更片段|必要关联证据)未覆盖| 未覆盖本轮变更（变更行尚未定位）)', gap)
+            if match:
+                partial.add(match[1])
+    partial -= pending
+    lines = []
+    if pending or partial or (active and audit['status'] != 'COMPLETE'):
+        counts = []
+        if pending:
+            counts.append(f'{len(pending)} 个文件未审')
+        if partial:
+            counts.append(f'{len(partial)} 个文件覆盖不完整或待核实')
+        if active:
+            state = '深度业务审计部分完成'
+            why = audit.get('stop_reason') or ''
+            if audit['status'] == 'INTERRUPTED' or '时间' in why or '超时' in why:
+                counts.append('审计中断或超时')
+            elif any(k in why for k in ('耗尽', '用完', '容量', '预算')):
+                counts.append('本轮审计额度已用完')
+            else:
+                counts.append('仍有证据待核实')
+        else:
+            from .business_audit import status
+            label = {'RUNNING':'进行中', 'FAILED':'失败', 'INTERRUPTED':'已中断',
+                     'UNSUPPORTED':'当前宿主不支持', 'CANCELLED':'已取消'}
+            state = '业务逻辑审计' + (label.get(status(check)['status'], '尚未完成') if pending else '部分完成')
+        lines.append('，'.join([state, *counts]) + '。')
+        if not linked:
+            if pending:
+                lines.append('待审文件：' + '、'.join(sorted(pending)) + '。')
+            if partial:
+                reasons = dict.fromkeys(reason.rstrip('。') for gap in gaps
+                                        for reason in gap.get('reasons', []) if reason and
+                                        not re.search(r':\d+-\d+ (变更片段|必要关联证据)未覆盖', reason))
+                detail = '，' + '、'.join(list(reasons)[:3]) if reasons else ''
+                lines.append('覆盖待核实：' + '、'.join(sorted(partial)) + detail + '。')
+    elif active:
         if not job['paths'] and job.get('static_only_paths'):
             return ['本轮没有需要业务审计回执的文件。']
-        return ['深度业务审计本轮计划范围已完成。', *scope]
-
-    lines = []
-    fallback = check.get('audit_mode_fallback') or {}
-    if not active and fallback.get('dirty_seq') == check['dirty_seq']:
-        why = '宿主未提供并行子任务能力' if fallback['reason'] == 'HOST_PARALLEL_UNAVAILABLE' else '首包未定位到受支持的资产'
-        lines.append(f'本轮使用标准单 Worker 审计，原因为{why}。')
-    if active:
-        lines.append('深度业务审计部分完成。')
-        if audit.get('reviewed_paths'):
-            lines.append('已审文件为' + '、'.join(audit['reviewed_paths']) + '。')
-        covered = [t['title'] for t in audit['tasks'] if t.get('planner_decision') == 'ACCEPTED']
-        if covered:
-            prefix = '历史证据回执的方向为' if job.get('evidence_stale') else '已接受的方向为'
-            lines.append(prefix + '、'.join(covered) + '。')
-        why = audit.get('stop_reason') or ('达到共享时间预算' if audit['status'] == 'INTERRUPTED'
-                                          else '收尾时仍有任务待核验')
-        lines.append('停止原因为' + why + '。')
-        pending = audit['gaps'] if audit['status'] == 'PARTIAL' else [
-            t['title'] for t in audit['tasks'] if t.get('planner_decision') != 'ACCEPTED']
-        if pending:
-            lines.append('未审或待补证范围包括' + '；'.join(pending[:12]) + '。')
-        lines.extend(scope)
-    reasons = Counter(g['reason'] for g in assets['gaps'])
-    if reasons:
-        lines.append('局部资产提取的覆盖限制包括' +
-                     '；'.join(GAPS.get(reason, '部分初始证据未取得') for reason in reasons) + '。')
+        lines.append('深度业务审计本轮计划范围已完成。')
+    if not active and (check.get('audit_mode_fallback') or {}).get('dirty_seq') == check.get('dirty_seq', -1):
+        lines.append('本轮采用标准业务审计。')
+    limits = list(dict.fromkeys(v.rstrip('。') for v in audit.get('limitations', []) if v))
+    if limits:
+        lines.append('结论适用边界包括' + '；'.join(limits[:2])[:180] + ('等' if len(limits)>2 else '') + '。')
+    if data.get('asset_graph', {}).get('gaps') and not (active and audit['status'] == 'COMPLETE'):
+        lines.append('部分代码片段的定位或取证受限。')
     return lines
 
 
@@ -150,6 +188,9 @@ def dashboard_view(query):
     asset = query.get('asset')
     if ref is None and asset is None:
         from .development_risks import evidence_quota
+        audit = view['audit_graph']
+        audit['gaps'] = merged_gaps(audit['gaps'])
+        audit['limitations'] = list(dict.fromkeys(audit.get('limitations', [])))
         result = check.get('security_result')
         if result and 'evidence' in result:
             view['evidence_quota'] = evidence_quota(check, result)

@@ -25,13 +25,8 @@ def render_risk(item, workspace, *, reviewed):
     finding, assessment = item['finding'], item.get('assessment') or {}
     content = assessment.get('report_content') or {} if reviewed else {}
     legacy = assessment.get('report_text', '') if reviewed else ''
-    display = dict(finding, advice=finding.get('fix_advice', ''), report_text=legacy)
-    for field, target in [('title','title'), ('problem','description'), ('impact','impact'), ('advice','advice')]:
-        if content.get(field):
-            display[target] = content[field]
-    # Structured fields take precedence over legacy prose, without changing saved facts.
-    if content:
-        display['report_text'] = ''
+    display = dict(finding, advice=finding.get('fix_advice', ''), report_text=legacy,
+                   report_content=content, decision=item['decision'], assessment=assessment.get('rationale'))
     p = present(display)['presentation']
     redact = SecretRedactor().redact
     details = finding.get('technical_details') or {}
@@ -47,6 +42,9 @@ def render_risk(item, workspace, *, reviewed):
     location = quote(str(Path(workspace) / path), safe='/:')
     label = path.replace('[', '\\[').replace(']', '\\]')
     function = content.get('function_name', '')
+    sources = '、'.join(redact(str(v)) for v in finding.get('scanner_sources', []))
+    if sources:
+        state += ' · ' + sources
     parts = [f"### **{p['title_zh']}**", f'{severity} · {state} · 风险编号 {item["id"]}',
              f'位置：[{label}:{line}]({location}:{line})' + (f' · 函数：{redact(function)}' if function else '')]
     if metadata:
@@ -55,7 +53,7 @@ def render_risk(item, workspace, *, reviewed):
                   f"**建议修复**\n{p['advice_zh']}"])
     unknowns = content.get('unknowns') or section(legacy, '尚未确认')
     if reviewed and item['decision'] == 'INCONCLUSIVE':
-        unknowns = assessment.get('rationale') or unknowns or '证据不足，尚未形成确定结论。'
+        unknowns = unknowns or assessment.get('rationale') or '证据不足，尚未形成确定结论。'
     if unknowns:
         parts.append('**尚未确认**\n' + (redact(unknowns) if chinese(unknowns) else '存在待确认事项；原始说明保存在漏洞详情。'))
     return '\n\n'.join(parts)

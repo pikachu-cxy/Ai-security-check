@@ -1,5 +1,7 @@
 # 当前接口设计
 
+确认与待确认均使用现有 report_content 字段，待确认项应提供具体 unknowns。旧回执仍可保存。report_totals 增加 scanner_count、scanner_confirmed 和 scanner_inconclusive，用于区分当前活动扫描项和独立业务发现。见[报告说明](REPORT_IMPROVEMENT_PLAN.md)。
+
 开发复核页、宿主批量补读和当前版本审计图可返回 `evidence_quota`，其中 `used` 为本编辑版本已保存的不同引用数，`limit` 为总上限，`ordinary_remaining` 为普通取证可新增数。旧响应缺字段时不推断额度。遇到 `DEVELOPMENT_RISK_EVIDENCE_LIMIT` 保留已有引用，按[取证额度与验收](EVIDENCE_QUOTA_PLAN.md)分批提交，单次提交仍原子校验。
 
 ## Runtime 更新

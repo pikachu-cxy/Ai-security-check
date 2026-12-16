@@ -206,14 +206,16 @@ def current_risk(check, risk):
 
 def report_finding(risk, scan_id):
     finding = risk['finding']
-    if finding['category'] == 'dependency':
-        for observation in reversed(risk['observations']):
-            if observation['source'] == 'SCANNER' and observation.get('scan_id') == scan_id:
-                original = observation['finding']
-                if original['category'] == 'dependency':
-                    return dict(finding, technical_details=original.get('technical_details', {}),
-                                scanner_sources=original.get('scanner_sources', []),
-                                description=original.get('description') or finding['description'])
+    for observation in reversed(risk.get('observations', [])):
+        if observation.get('source') == 'SCANNER' and scan_id and observation.get('scan_id') == scan_id:
+            original = observation['finding']
+            details = original.get('technical_details') or {}
+            if finding.get('category') == original.get('category') == 'dependency':
+                return dict(finding, technical_details=details, scanner_sources=original.get('scanner_sources', []),
+                            description=original.get('description') or finding['description'])
+            return dict(finding, scanner_sources=original.get('scanner_sources', []),
+                        technical_details={**(finding.get('technical_details') or {}),
+                            **{k: details[k] for k in ('rule_id', 'original_rule_id') if details.get(k)}})
     return finding
 
 
@@ -552,7 +554,7 @@ class DevelopmentRisks:
                     require(value.same_issue_as and value.decision == 'DISMISSED', 'DEVELOPMENT_DUPLICATE_INVALID')
                     assessment['duplicate_of'] = value.duplicate_of
                     row['has_duplicate_links'] = True
-                if value.report_text and value.decision == 'CONFIRMED':
+                if value.report_text and value.decision != 'DISMISSED':
                     assessment['report_text'] = safe(value.report_text)
                 if value.report_content is not None:
                     assessment['report_content'] = {k: safe(v) for k, v in value.report_content.model_dump().items()}
@@ -770,7 +772,12 @@ class DevelopmentRisks:
             active = [r for r in risks if r.get('disposition', 'ACTIVE') == 'ACTIVE'
                       and r['status'] != 'CODE_REVIEWED_RESOLVED']
             result['offset'] = offset
+            scanner = [r for r in active if any(o.get('source') == 'SCANNER' and o.get('scan_id') == scan
+                                               for o in r['observations'])]
             result['report_totals'] = dict(
+                scanner_count=len(scanner),
+                scanner_confirmed=sum(r['decision'] == 'CONFIRMED' for r in scanner),
+                scanner_inconclusive=sum(r['decision'] == 'INCONCLUSIVE' for r in scanner),
                 confirmed=sum(r['decision'] == 'CONFIRMED' for r in active),
                 actionable_confirmed=sum(r['decision'] == 'CONFIRMED' for r in active),
                 inconclusive=sum(r['decision'] == 'INCONCLUSIVE' for r in active),

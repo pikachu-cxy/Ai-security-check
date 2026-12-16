@@ -262,7 +262,7 @@ view=review/closeout 不传 limit 时按产品设置的响应字节预算分页�
 重叠窗口在 80 行边界内合并，服务端按顺序保存证据；errors 逐窗口说明未返回证据原因，不能把部分成功当作全成功。版本变化仍拒绝，提交仍核验实际源码。
 读取失败可能留有证据收据，不代表复核已保存。旧连接缺少 windows 参数时沿单窗口读取。
 遇到 DEVELOPMENT_RISK_EVIDENCE_LIMIT 停止重复请求受限窗口，复用已有引用。先提交证据齐全且已判断的独立项，相互依赖项一起提交。缺证项留待复核，不传空引用，无可提交项时说明缺口。按 review_progress 分别报告静态待复核数量和业务覆盖缺口。
-接口支持时优先传 submit_development_review(return_risks=true)。支持 response_view="final_report" 的 Codex 获取整批汇总报告；仅实际报告文本超预算时分页，沿返回的 final_report next_action 续读并按顺序拼接 report_text，不重新提交。post_commit_read=true 表示已在提交后从 offset=0 读取当前结果；沿 next_action 续读本批，保留其实际 view、offset、expected_seq、scan_id 和可选 report_digest。部分保存的 review_receipt 仅含待办数量，不代表复核完成；WAITING_FOR_STATIC_SCAN 仍等待正常 Stop，不轮询。历史账本按需另查。确认风险优先提交结构化 report_content（title、problem、impact、advice、unknowns、function_name），问题专业解释、影响通俗解释；位置由已验证证据取得，未知项仅记录具体未确认事项。旧 report_text 继续兼容。产品负责中文固定模板、整批汇总、处置选择和链接；直接交付返回 report_text，不改写或追加通用防御性结尾。报告必须保留 session_url；报告片段不能逐页自行重复汇总。每次提交最多 50 项，不能省略每项理由、证据及确认项完整报告。只有保存回执或读取失败时再单独读取第一页，不重交复核。
+接口支持时优先传 submit_development_review(return_risks=true)。支持 response_view="final_report" 的 Codex 获取整批汇总报告；仅实际报告文本超预算时分页，沿返回的 final_report next_action 续读并按顺序拼接 report_text，不重新提交。post_commit_read=true 表示已在提交后从 offset=0 读取当前结果；沿 next_action 续读本批，保留其实际 view、offset、expected_seq、scan_id 和可选 report_digest。部分保存的 review_receipt 仅含待办数量，不代表复核完成；WAITING_FOR_STATIC_SCAN 仍等待正常 Stop，不轮询。历史账本按需另查。确认和待确认风险都结合规则与源码提交结构化 report_content（title、problem、impact、advice、unknowns、function_name），问题专业解释、影响通俗解释；位置由已验证证据取得，待确认项必须说明缺失证据及影响成立条件。旧 report_text 继续兼容。产品负责中文固定模板、整批汇总、处置选择和链接；直接交付返回 report_text，不改写或追加通用防御性结尾。报告必须保留 session_url；报告片段不能逐页自行重复汇总。每次提交最多 50 项，不能省略每项理由、证据及确认和待确认项完整报告。只有保存回执或读取失败时再单独读取第一页，不重交复核。
 自动模式由 Stop 合并收尾。手动模式在代码、文档和生成索引写完后主动完成收尾。
 
 ### 统一风险保存、复核和修复

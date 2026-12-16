@@ -118,7 +118,7 @@ def session_context(token, *, native_stop=False, workspace=None, grouped_codex=F
                     'arguments 沿用 workspace_path、session_ref、check_ref，必填 expected_seq=本次 dirty_seq、'
                     '在 arguments 顶层只传一次本页 scan_id；observations 每项含 same_issue_as、decision、rationale、evidence_refs，'
                     'decision 用 CONFIRMED（确认）、DISMISSED（误报）或 INCONCLUSIVE（证据不足）。'
-                    '确认漏洞时在该项 report_text 一次按顺序写全：加粗漏洞名、评级及来源、'
+                    '确认和待确认项都用 report_content 结合规则与源码写中文 title、problem、impact、advice、unknowns、function_name。待确认项写明具体缺证和条件性影响。旧接口用 report_text 一次按顺序写全：加粗漏洞名、评级及来源、'
                     '位置（实际风险文件链接及行号、已知函数名）；随后分四段，依次使用加粗标签'
                     '“问题”“可能影响”“建议修复”“尚未确认”，每段写明具体内容，不得合并或省略。'
                     '标签随用户语言翻译，缺失评级写未评级，未知事项如实说明。误报由产品汇总。按需附 business_reviews，'

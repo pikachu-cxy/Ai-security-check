@@ -265,9 +265,13 @@ async function showAuditGraphs(scope){
    }
    auditPanel.append(shared);
   }
+  const directions=new Set();
   for(const task of audit.tasks){
+   const key=JSON.stringify([task.title,task.question]);
+   const repeated=directions.has(key);
+   directions.add(key);
    const detail=text('details');
-   detail.append(text('summary',task.id+' · '+task.title),text('p',task.question||''),
+   detail.append(text('summary',task.id+' · '+(repeated?'同一审计问题的补充记录':task.title)),text('p',task.question||''),
     text('p','状态 '+(state[task.state]||({VERIFIED:'证据已核验',RUNNING:'取证中',QUEUED:'待领取'})[task.state]||task.state)
      +' · Planner 判定 '+(auditDecisionLabels[task.planner_decision]||task.planner_decision||'待判定')));
    if(task.acceptance)detailBlock(detail,'验收条件',task.acceptance);

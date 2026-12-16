@@ -31,6 +31,9 @@ def enrich(item, row, risk, scope=None):
     finding = risk.get('finding', {})
     observations = risk.get('observations', [])
     assessment = risk.get('assessment') or {}
+    if assessment.get('scan_id') and finding:
+        from .development_risks import report_finding
+        finding = report_finding(risk, assessment['scan_id'])
     return dict(item, **scope, session_id=(row.get('owner') or {}).get('session', ''),
         check_id=row.get('key', ''), revision=revision(risk), last_security_activity_at=row.get('updated_at'),
         activity_at=float(row.get('updated_at') or 0), batch_keys=batch_keys(risk),
